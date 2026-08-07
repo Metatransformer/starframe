@@ -1,442 +1,890 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { WorkspaceData } from '../App.js'
-import { api, type GraphNode, type Kind, type NodeContext } from '../lib/api.js'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Copy, Plus, Star, Trash2 } from 'lucide-react'
+import {
+  api,
+  assetSrc,
+  type Asset,
+  type GameObject,
+  type RefContext,
+  type TypeField,
+} from '../lib/api.js'
 import { EmptyState, relativeTime, useUi } from '../lib/ui.js'
+import { Markdown, RefChip, useRefs } from '../lib/refs.js'
+import { Editor } from '../lib/Editor.js'
+import { RefPicker } from '../lib/RefPicker.js'
+import type { WorkspaceData } from '../App.js'
+import { Cartridge } from '@/components/cartridge'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+
+type TreeType = Awaited<ReturnType<typeof api.tree>>[number]
+
+/** A titled box in the page's right-hand column. */
+function SidePanel({
+  title,
+  count,
+  tone,
+  children,
+}: {
+  title: string
+  count?: number
+  tone?: 'warn'
+  children: React.ReactNode
+}) {
+  return (
+    <section
+      className={cn(
+        'bg-card rounded-md border',
+        tone === 'warn' ? 'border-[var(--blocked)]/40' : 'border-border',
+      )}
+    >
+      <div className="kicker flex items-center gap-2 px-2.5 pt-2.5 pb-2">
+        {title}
+        {count !== undefined && count > 0 && <span className="tabular">{count}</span>}
+      </div>
+      <div className="px-2.5 pb-2.5">{children}</div>
+    </section>
+  )
+}
 
 /**
- * The wiki. Renders whatever kinds the project declares — it knows nothing about
- * characters or factions, which is what lets a tower-defense project use the
- * same module for towers and waves.
+ * THE WIKI.
+ *
+ * A page is an object with a type, a body, typed fields and art. Every one of
+ * those four is addressable and linkable, which is what makes this a world
+ * model rather than a folder of documents.
  */
 export function WikiModule({ pid, data }: { pid: string; data: WorkspaceData }) {
+  const [params, setParams] = useSearchParams()
+  const ref = params.get('ref') ?? ''
   const { attempt, toast } = useUi()
-  const [nodes, setNodes] = useState<GraphNode[]>([])
-  const [selected, setSelected] = useState<string | null>(null)
-  const [ctx, setCtx] = useState<NodeContext | null>(null)
-  const [search, setSearch] = useState('')
-  const [creating, setCreating] = useState(false)
+  const refs = useRefs()
 
-  // A hat narrows the wiki to the kinds it owns. Wearing the story hat should
-  // not show you the mechanics designer's stat blocks.
-  const visibleKinds = useMemo(
-    () => (data.activeHat ? data.kinds.filter((k) => k.hat === data.activeHat) : data.kinds),
-    [data.kinds, data.activeHat],
-  )
+  const [tree, setTree] = useState<TreeType[]>([])
+  const [context, setContext] = useState<RefContext | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [filter, setFilter] = useState('')
 
-  const loadNodes = useCallback(
-    () =>
-      void attempt(async () => {
-        const list = await api.nodes(pid, { q: search || undefined })
-        const allowed = new Set(visibleKinds.map((k) => k.key))
-        setNodes(list.filter((n) => allowed.has(n.kindKey)))
-      }),
-    [pid, search, visibleKinds, attempt],
-  )
+  const loadTree = useCallback(() => {
+    void attempt(async () => setTree(await api.tree(pid)))
+  }, [pid, attempt])
 
-  useEffect(loadNodes, [loadNodes])
-
-  useEffect(() => {
-    if (!selected) {
-      setCtx(null)
+  const loadPage = useCallback(() => {
+    if (!ref) {
+      setContext(null)
       return
     }
-    void attempt(async () => setCtx(await api.node(pid, selected)))
-  }, [pid, selected, attempt])
+    setLoading(true)
+    void attempt(async () => {
+      setContext(await api.object(pid, ref))
+    }).finally(() => setLoading(false))
+  }, [pid, ref, attempt])
 
-  const byKind = useMemo(() => {
-    const map = new Map<string, GraphNode[]>()
-    for (const node of nodes) {
-      const list = map.get(node.kindKey) ?? []
-      list.push(node)
-      map.set(node.kindKey, list)
-    }
-    return map
-  }, [nodes])
+  useEffect(loadTree, [loadTree])
+  useEffect(loadPage, [loadPage])
 
-  if (visibleKinds.length === 0) {
-    return (
-      <EmptyState
-        title="This hat owns no kinds yet"
-        what="Kinds are declared, not built in. Add one and it appears here with its own fields, its own list and its own editor."
-        cli="starframe kind add tower --hat mechanics"
-      />
-    )
+  const open = (next: string) => setParams({ ref: next })
+
+  const create = async (typeKey: string) => {
+    const title = window.prompt(`New ${tree.find((t) => t.key === typeKey)?.label ?? typeKey}`)
+    if (!title?.trim()) return
+    const object = await attempt(() => api.createObject(pid, { typeKey, title: title.trim() }))
+    if (!object) return
+    refs.invalidate()
+    loadTree()
+    open(object.ref)
+    data.reload()
   }
 
+  // Nav groups come from the types themselves, so adding a type with a new
+  // group heading adds the heading. No list of sections exists to update.
+  const groups = useMemo(() => {
+    const map = new Map<string, TreeType[]>()
+    const q = filter.trim().toLowerCase()
+    for (const type of tree) {
+      const matches =
+        !q ||
+        type.label.toLowerCase().includes(q) ||
+        type.objects.some((o) => o.title.toLowerCase().includes(q))
+      if (!matches) continue
+      const list = map.get(type.group) ?? []
+      list.push(type)
+      map.set(type.group, list)
+    }
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [tree, filter])
+
   return (
-    <div className="grid3">
-      <div className="stack">
-        <input
-          placeholder="Search titles…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+    <div className="grid h-full min-h-0 grid-cols-[236px_1fr] gap-4">
+      <aside className="border-border flex min-h-0 flex-col gap-3 overflow-y-auto border-r pr-3">
+        <Input
+          size="sm"
+          value={filter}
+          placeholder="Filter pages…"
+          onChange={(e) => setFilter(e.target.value)}
         />
-        {visibleKinds.map((kind) => (
-          <div key={kind.key}>
-            <div className="kicker" style={{ padding: '2px 9px 4px' }}>
-              {kind.glyph} {kind.labelPlural} ({byKind.get(kind.key)?.length ?? 0})
-            </div>
-            <div className="list">
-              {(byKind.get(kind.key) ?? []).map((node) => (
-                <button
-                  key={node.ref}
-                  className={`list-item ${selected === node.ref ? 'active' : ''}`}
-                  onClick={() => setSelected(node.ref)}
-                >
-                  <span style={{ flex: 1 }}>{node.title}</span>
-                  {node.actor.startsWith('agent:') && (
-                    <span className="tag" title={`written by ${node.actor}`}>
-                      ai
-                    </span>
-                  )}
-                </button>
-              ))}
-              <button className="list-item muted" onClick={() => setCreating(true)}>
-                + New {kind.label.toLowerCase()}
-              </button>
-            </div>
+
+        {groups.map(([group, types]) => (
+          <div key={group} className="flex flex-col gap-2">
+            <div className="kicker">{group}</div>
+            {types.map((type) => (
+              <div key={type.key} className="flex flex-col">
+                <div className="text-muted-foreground group flex items-center gap-1.5 py-0.5 text-[12.5px]">
+                  <Cartridge name={type.key} glyph={type.glyph} size={14} />
+                  <span className="flex-1 truncate">{type.labelPlural}</span>
+                  <span className="tabular text-subtle-foreground font-mono text-[11px]">
+                    {type.objectCount}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    onClick={() => void create(type.key)}
+                    title={`New ${type.label}`}
+                  >
+                    <Plus />
+                  </Button>
+                </div>
+                {type.objects
+                  .filter(
+                    (o) => !filter.trim() || o.title.toLowerCase().includes(filter.toLowerCase()),
+                  )
+                  .map((object) => (
+                    <button
+                      key={object.ref}
+                      type="button"
+                      data-active={object.ref === ref || undefined}
+                      className="hover:bg-accent/50 data-[active]:bg-accent data-[active]:text-foreground text-muted-foreground flex items-center gap-1.5 rounded-sm py-1 pr-1.5 pl-4 text-left text-[13px]"
+                      onClick={() => open(object.ref)}
+                    >
+                      {object.coverAssetId && (
+                        <img
+                          className="art-mat size-4 shrink-0 object-cover"
+                          src={assetSrc(pid, object.coverAssetId)}
+                          alt=""
+                        />
+                      )}
+                      <span className="truncate">{object.title}</span>
+                    </button>
+                  ))}
+              </div>
+            ))}
           </div>
         ))}
-      </div>
+        {tree.length === 0 && <p className="text-muted-foreground text-[13px]">No types yet.</p>}
+      </aside>
 
-      <div className="stack">
-        {creating && (
-          <NewNodeForm
-            kinds={visibleKinds}
-            onCancel={() => setCreating(false)}
-            onCreate={async (kindKey, title) => {
-              const node = await attempt(() => api.createNode(pid, { kindKey, title }))
-              if (node) {
-                setCreating(false)
-                setSelected(node.ref)
-                loadNodes()
-                data.reload()
-              }
-            }}
-          />
-        )}
-
-        {!creating && !ctx && (
+      <section className="min-h-0 overflow-y-auto pr-1">
+        {!ref && (
           <EmptyState
-            title="Nothing selected"
-            what="Pick something on the left, or start a new entry. Every entry is a node: it has an id, a kind, declared fields and links to other nodes."
-            cli="starframe node new character 'Aldric the Grey'"
-            action={
-              <button className="primary" onClick={() => setCreating(true)}>
-                New entry
-              </button>
-            }
+            title="Pick a page"
+            what="Every page here has an address. Reference one from anywhere — another page, a card, a prompt — with [[its ref]], and the link works in both directions."
+            cli="starframe wiki new character 'Aldric'"
           />
         )}
-
-        {!creating && ctx && (
-          <NodeEditor
+        {ref && loading && !context && (
+          <p className="text-muted-foreground text-[13px]">Loading…</p>
+        )}
+        {ref && context && (
+          <Page
+            key={context.ref}
             pid={pid}
-            ctx={ctx}
-            kind={data.kinds.find((k) => k.key === ctx.node.kindKey)}
-            onSaved={() => {
-              loadNodes()
-              void attempt(async () => setCtx(await api.node(pid, ctx.node.ref)))
+            context={context}
+            onChanged={() => {
+              refs.invalidate()
+              loadPage()
+              loadTree()
               data.reload()
             }}
-            onNavigate={setSelected}
-            onDeleted={() => {
-              setSelected(null)
-              loadNodes()
-              data.reload()
-              toast('Deleted')
-            }}
+            onOpen={open}
+            onToast={toast}
           />
         )}
-      </div>
-
-      <div className="stack">{ctx && <ContextPanel ctx={ctx} onNavigate={setSelected} />}</div>
+      </section>
     </div>
   )
 }
 
-function NewNodeForm({
-  kinds,
-  onCreate,
-  onCancel,
-}: {
-  kinds: Kind[]
-  onCreate: (kindKey: string, title: string) => void
-  onCancel: () => void
-}) {
-  const [kindKey, setKindKey] = useState(kinds[0]?.key ?? '')
-  const [title, setTitle] = useState('')
-  return (
-    <div className="panel stack arrive">
-      <h2>New entry</h2>
-      <div className="field">
-        <label>Kind</label>
-        <select value={kindKey} onChange={(e) => setKindKey(e.target.value)}>
-          {kinds.map((k) => (
-            <option key={k.key} value={k.key}>
-              {k.label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
-        <label>Title</label>
-        <input
-          autoFocus
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && title.trim() && onCreate(kindKey, title)}
-        />
-      </div>
-      <div className="row">
-        <button className="primary" disabled={!title.trim()} onClick={() => onCreate(kindKey, title)}>
-          Create
-        </button>
-        <button className="ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </div>
-  )
-}
+// ---- one page ---------------------------------------------------------------
 
-function NodeEditor({
+function Page({
   pid,
-  ctx,
-  kind,
-  onSaved,
-  onNavigate,
-  onDeleted,
+  context,
+  onChanged,
+  onOpen,
+  onToast,
 }: {
   pid: string
-  ctx: NodeContext
-  kind: Kind | undefined
-  onSaved: () => void
-  onNavigate: (ref: string) => void
-  onDeleted: () => void
+  context: RefContext
+  onChanged: () => void
+  onOpen: (ref: string) => void
+  onToast: (msg: string) => void
 }) {
-  const { attempt, toast } = useUi()
-  const { node } = ctx
-  const [title, setTitle] = useState(node.title)
-  const [body, setBody] = useState(node.body)
-  const [fields, setFields] = useState<Record<string, unknown>>(node.fields)
+  const { attempt } = useUi()
+  const object = context.object
+  const type = context.type
+
+  const [title, setTitle] = useState(object?.title ?? '')
+  const [body, setBody] = useState(object?.body ?? '')
+  const [fields, setFields] = useState<Record<string, unknown>>(object?.fields ?? {})
   const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
 
-  useEffect(() => {
-    setTitle(node.title)
-    setBody(node.body)
-    setFields(node.fields)
-    setEditing(false)
-  }, [node.ref, node.revision])
-
-  const dirty = title !== node.title || body !== node.body
+  const dirty =
+    editing &&
+    (title !== object?.title ||
+      body !== object?.body ||
+      JSON.stringify(fields) !== JSON.stringify(object?.fields ?? {}))
 
   const save = async () => {
-    // The revision travels with the write. A stale one is refused rather than
-    // merged, so a background agent cannot quietly overwrite what you typed.
+    if (!object) return
+    setSaving(true)
     const saved = await attempt(() =>
-      api.updateNode(pid, node.ref, { title, body, fields, expectRevision: node.revision }),
+      api.updateObject(pid, object.ref, {
+        title,
+        body,
+        fields,
+        // The revision the edit STARTED from. The server refuses a stale write
+        // rather than merging it, because a silent merge is how one agent
+        // quietly deletes another's paragraph.
+        expectRevision: object.revision,
+      }),
     )
-    if (saved) {
-      toast('Saved')
-      onSaved()
-    }
+    setSaving(false)
+    if (!saved) return
+    onToast('Saved')
+    setEditing(false)
+    onChanged()
   }
 
   const remove = async () => {
-    const res = await attempt(() => api.deleteNode(pid, node.ref))
-    if (res?.deleted) onDeleted()
-    else if (res?.tombstoned) {
-      toast('Kept as a tombstone so existing links still resolve')
-      onSaved()
+    if (!object) return
+    const incoming = context.incoming.length
+    const message = incoming
+      ? `${incoming} thing${incoming === 1 ? '' : 's'} link here. Delete anyway and leave those links broken?`
+      : `Delete ${object.title}?`
+    if (!window.confirm(message)) return
+    const done = await attempt(() =>
+      api.deleteObject(pid, object.ref, incoming ? 'tombstone' : 'refuse'),
+    )
+    if (done) {
+      onToast(done.tombstoned ? 'Tombstoned — links still resolve' : 'Deleted')
+      onChanged()
     }
   }
 
+  if (!object || !type) {
+    // A card or an asset opened through a wiki link: show what we can rather
+    // than an error, because the ref is perfectly valid, it just is not a page.
+    return (
+      <div className="flex flex-col gap-3">
+        <h2>{context.resolved.title}</h2>
+        <p className="text-muted-foreground m-0 text-[13px]">{context.resolved.subtitle}</p>
+        <Backlinks context={context} onOpen={onOpen} />
+      </div>
+    )
+  }
+
   return (
-    <div className="panel stack arrive">
-      <div className="row">
-        <span className="kicker">{kind?.label ?? node.kindKey}</span>
-        <span className="spacer" style={{ flex: 1 }} />
-        <span className="mono muted">rev {node.revision}</span>
-        <span className="mono muted">{relativeTime(node.updatedAt)}</span>
+    <article className="flex flex-col gap-4">
+      <header className="flex flex-col gap-2">
+        <div className="flex items-center gap-2.5">
+          <Cartridge name={type.key} glyph={type.glyph} size={24} className="text-muted-foreground" />
+          {editing ? (
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="font-display h-9 max-w-[28ch] !text-[22px] font-semibold"
+            />
+          ) : (
+            <h1>{object.title}</h1>
+          )}
+          <span className="flex-1" />
+          {editing ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setEditing(false)
+                  setTitle(object.title)
+                  setBody(object.body)
+                  setFields(object.fields)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button size="sm" onClick={() => void save()} disabled={saving || !dirty}>
+                {saving ? 'Saving…' : 'Save'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground hover:text-destructive"
+                onClick={() => void remove()}
+              >
+                Delete
+              </Button>
+            </>
+          )}
+        </div>
+
+        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="outline">{type.label}</Badge>
+          <code className="text-subtle-foreground font-mono">{object.ref}</code>
+          <span className="tabular">
+            {object.trust} · rev {object.revision} · {relativeTime(object.updatedAt)}
+          </span>
+          {object.aliases.length > 0 && (
+            <span title={object.aliases.join(', ')}>
+              {object.aliases.length} old ref
+              {object.aliases.length === 1 ? ' still resolves' : 's still resolve'}
+            </span>
+          )}
+        </div>
+      </header>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_270px]">
+        <div className="flex min-w-0 flex-col gap-6">
+          {editing ? (
+            <Editor
+              pid={pid}
+              value={body}
+              onChange={setBody}
+              onSave={() => void save()}
+              objectRef={object.ref}
+              placeholder={type.bodyTemplate ? undefined : 'Write. Type [[ to reference anything.'}
+            />
+          ) : object.body.trim() ? (
+            <Markdown source={object.body} projectId={pid} />
+          ) : (
+            <p className="text-muted-foreground m-0 text-[13px]">
+              Empty.{' '}
+              <button
+                type="button"
+                className="text-[var(--gold-text)] underline-offset-4 hover:underline"
+                onClick={() => setEditing(true)}
+              >
+                Write something
+              </button>
+              {type.bodyTemplate && ' — this type has a template waiting.'}
+            </p>
+          )}
+
+          <ArtStrip
+            pid={pid}
+            assets={context.assets}
+            objectRef={object.ref}
+            coverAssetId={object.coverAssetId}
+            onChanged={onChanged}
+            onToast={onToast}
+          />
+        </div>
+
+        <aside className="flex min-w-0 flex-col gap-3">
+          <Fields
+            pid={pid}
+            type={type}
+            values={editing ? fields : object.fields}
+            editing={editing}
+            onChange={(key, value) => setFields((f) => ({ ...f, [key]: value }))}
+          />
+          <Backlinks context={context} onOpen={onOpen} />
+        </aside>
+      </div>
+    </article>
+  )
+}
+
+// ---- typed fields -----------------------------------------------------------
+
+/**
+ * The schema, rendered.
+ *
+ * A `ref` field is a picker over the address space and NOT a text box, because
+ * a typed pointer that a human can typo is a typed pointer that will be wrong.
+ */
+function Fields({
+  pid,
+  type,
+  values,
+  editing,
+  onChange,
+}: {
+  pid: string
+  type: { fields: TypeField[] }
+  values: Record<string, unknown>
+  editing: boolean
+  onChange: (key: string, value: unknown) => void
+}) {
+  if (type.fields.length === 0) return null
+
+  return (
+    <SidePanel title="Fields">
+      <dl className="m-0 flex flex-col gap-2.5">
+        {type.fields.map((field) => {
+          const value = values[field.key]
+          return (
+            <div key={field.key} className="flex flex-col gap-1">
+              <dt
+                className="text-subtle-foreground text-[11.5px] tracking-wide"
+                title={field.help}
+              >
+                {field.label}
+                {field.required && <span className="text-destructive ml-0.5">*</span>}
+              </dt>
+              <dd className="m-0 text-[13px]">
+                {editing ? (
+                  <FieldInput
+                    pid={pid}
+                    field={field}
+                    value={value}
+                    onChange={(v) => onChange(field.key, v)}
+                  />
+                ) : (
+                  <FieldValue field={field} value={value} />
+                )}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+    </SidePanel>
+  )
+}
+
+const dash = <span className="text-subtle-foreground">—</span>
+
+function FieldValue({ field, value }: { field: TypeField; value: unknown }) {
+  if (value === undefined || value === null || value === '') return dash
+  if (field.type === 'ref') return <RefChip refId={String(value)} />
+  if (field.type === 'reflist' || field.type === 'multiselect' || field.type === 'list') {
+    const list = Array.isArray(value) ? value : [value]
+    if (list.length === 0) return dash
+    return (
+      <span className="flex flex-wrap items-center gap-1">
+        {list.map((v, i) =>
+          field.type === 'reflist' ? (
+            <RefChip key={i} refId={String(v)} />
+          ) : (
+            <Badge key={i} variant="outline" className="font-normal">
+              {String(v)}
+            </Badge>
+          ),
+        )}
+      </span>
+    )
+  }
+  if (field.type === 'boolean') return <span>{value ? 'yes' : 'no'}</span>
+  if (field.type === 'color') {
+    return (
+      <span className="flex items-center gap-1.5">
+        <span
+          className="border-border size-4 rounded-sm border"
+          style={{ background: String(value) }}
+        />
+        <code className="font-mono text-xs">{String(value)}</code>
+      </span>
+    )
+  }
+  if (field.type === 'url') {
+    return (
+      <a href={String(value)} target="_blank" rel="noreferrer noopener" className="break-all">
+        {String(value)}
+      </a>
+    )
+  }
+  return <span className="break-words whitespace-pre-wrap">{String(value)}</span>
+}
+
+function FieldInput({
+  pid,
+  field,
+  value,
+  onChange,
+}: {
+  pid: string
+  field: TypeField
+  value: unknown
+  onChange: (v: unknown) => void
+}) {
+  switch (field.type) {
+    case 'text':
+    case 'markdown':
+      return (
+        <Textarea
+          rows={3}
+          className="text-[13px]"
+          value={String(value ?? '')}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )
+    case 'number':
+      return (
+        <Input
+          size="sm"
+          type="number"
+          className="tabular"
+          value={String(value ?? '')}
+          onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
+        />
+      )
+    case 'boolean':
+      return (
+        <input
+          type="checkbox"
+          className="accent-[var(--primary)]"
+          checked={Boolean(value)}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+      )
+    case 'select':
+      return (
+        // `__none__` rather than '' — Radix reserves the empty string for "no
+        // value chosen", so an <SelectItem value=""> throws at mount.
+        <Select
+          value={String(value ?? '') || '__none__'}
+          onValueChange={(v) => onChange(v === '__none__' ? '' : v)}
+        >
+          <SelectTrigger size="sm" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__none__">—</SelectItem>
+            {(field.options ?? []).map((o) => (
+              <SelectItem key={o} value={o}>
+                {o}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )
+    case 'multiselect': {
+      const list = Array.isArray(value) ? value.map(String) : []
+      return (
+        <div className="flex flex-col gap-1">
+          {(field.options ?? []).map((o) => (
+            <label key={o} className="flex items-center gap-1.5 text-[13px]">
+              <input
+                type="checkbox"
+                className="accent-[var(--primary)]"
+                checked={list.includes(o)}
+                onChange={(e) =>
+                  onChange(e.target.checked ? [...list, o] : list.filter((v) => v !== o))
+                }
+              />
+              {o}
+            </label>
+          ))}
+        </div>
+      )
+    }
+    case 'ref':
+    case 'reflist':
+      return (
+        <RefPicker
+          pid={pid}
+          value={value}
+          many={field.type === 'reflist'}
+          typeKeys={field.refTypes}
+          onChange={onChange}
+        />
+      )
+    case 'list': {
+      const list = Array.isArray(value) ? value.map(String) : []
+      return (
+        <Input
+          size="sm"
+          value={list.join(', ')}
+          placeholder="comma, separated"
+          onChange={(e) =>
+            onChange(
+              e.target.value
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
+            )
+          }
+        />
+      )
+    }
+    case 'color':
+      return (
+        <input
+          type="color"
+          className="border-border h-7 w-14 cursor-pointer rounded-sm border bg-transparent"
+          value={String(value ?? '#888888')}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )
+    case 'date':
+      return (
+        <Input
+          size="sm"
+          type="date"
+          value={String(value ?? '')}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )
+    default:
+      return (
+        <Input size="sm" value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
+      )
+  }
+}
+
+// ---- art --------------------------------------------------------------------
+
+/**
+ * The concept-art strip.
+ *
+ * Drag an image onto it and it uploads, binds to this page and appears. This is
+ * the join the art studio and the wiki were missing: the picture of a character
+ * belongs ON the character, not in a separate library that references it.
+ */
+function ArtStrip({
+  pid,
+  assets,
+  objectRef,
+  coverAssetId,
+  onChanged,
+  onToast,
+}: {
+  pid: string
+  assets: Asset[]
+  objectRef: string
+  coverAssetId: string | null
+  onChanged: () => void
+  onToast: (msg: string) => void
+}) {
+  const { attempt } = useUi()
+  const [dragging, setDragging] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+
+  const upload = async (files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith('image/'))
+    if (images.length === 0) return
+    setBusy(true)
+    for (const file of images) {
+      await attempt(() => api.uploadAsset(pid, file, { objectRef }))
+    }
+    setBusy(false)
+    onToast(`${images.length} image${images.length === 1 ? '' : 's'} added`)
+    onChanged()
+  }
+
+  return (
+    <div
+      className={cn(
+        'art-strip flex flex-col gap-2 rounded-md border border-dashed p-3 transition-colors',
+        dragging ? 'border-primary bg-accent/40' : 'border-border',
+      )}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        void upload([...e.dataTransfer.files])
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <span className="kicker">Concept art</span>
+        <span className="flex-1" />
+        {busy && <span className="text-muted-foreground text-xs">uploading…</span>}
+        <Button variant="ghost" size="xs" onClick={() => picker.current?.click()}>
+          <Plus />
+          Add image
+        </Button>
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => void upload([...(e.target.files ?? [])])}
+        />
       </div>
 
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        style={{ fontSize: 19, fontWeight: 600, padding: '7px 9px' }}
-      />
-      <div className="mono muted">{node.ref}</div>
-
-      {kind && kind.fields.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          {kind.fields.map((f) => (
-            <div className="field" key={f.key}>
-              <label>{f.label}</label>
-              {f.type === 'select' ? (
-                <select
-                  value={String(fields[f.key] ?? '')}
-                  onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
+      {assets.length === 0 ? (
+        <p className="text-muted-foreground m-0 text-[13px]">
+          Drop an image here, or generate one in the art studio — it lands on this page either
+          way.
+        </p>
+      ) : (
+        // 24px is the minimum gutter between art and anything else.
+        <div className="art-gutter flex flex-wrap">
+          {assets.map((asset) => (
+            <figure key={asset.id} className="m-0 flex w-[168px] flex-col gap-1.5">
+              <img
+                className="art-mat h-[124px] w-full object-contain"
+                data-selected={asset.id === coverAssetId || undefined}
+                src={assetSrc(pid, asset.id)}
+                alt={asset.title}
+              />
+              <figcaption className="flex items-center gap-0.5">
+                <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
+                  {asset.title}
+                </span>
+                {asset.id !== coverAssetId && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title="Use as this page's cover"
+                    onClick={() =>
+                      void attempt(() => api.setCover(pid, asset.id)).then((r) => r && onChanged())
+                    }
+                  >
+                    <Star />
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  title="Copy the embed for the body"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(`![[asset:${asset.slug}]]`)
+                    onToast(`Copied ![[asset:${asset.slug}]]`)
+                  }}
                 >
-                  <option value="">—</option>
-                  {(f.options ?? []).map((o) => (
-                    <option key={o} value={o}>
-                      {o}
-                    </option>
-                  ))}
-                </select>
-              ) : f.type === 'text' ? (
-                <textarea
-                  rows={2}
-                  value={String(fields[f.key] ?? '')}
-                  onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
-                />
-              ) : (
-                <input
-                  value={String(fields[f.key] ?? '')}
-                  onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
-                />
-              )}
-            </div>
+                  <Copy />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="text-muted-foreground hover:text-destructive"
+                  title="Delete"
+                  onClick={() => {
+                    if (!window.confirm(`Delete ${asset.title}?`)) return
+                    void attempt(() => api.deleteAsset(pid, asset.id)).then((r) => r && onChanged())
+                  }}
+                >
+                  <Trash2 />
+                </Button>
+              </figcaption>
+            </figure>
           ))}
         </div>
       )}
-
-      <div className="row">
-        <span className="kicker">Body</span>
-        <span style={{ flex: 1 }} />
-        <button className="ghost" onClick={() => setEditing((v) => !v)}>
-          {editing ? 'Preview' : 'Edit'}
-        </button>
-      </div>
-
-      {editing ? (
-        <textarea
-          rows={16}
-          value={body}
-          autoFocus
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Write. Use [[kind:namespace/slug]] to link — backlinks appear on the right automatically."
-          style={{ fontFamily: 'var(--serif)', fontSize: 15, lineHeight: 1.7 }}
-        />
-      ) : (
-        <div className="prose" onDoubleClick={() => setEditing(true)}>
-          {body ? (
-            <Prose body={body} known={new Set(ctx.outgoing.filter((o) => o.target).map((o) => o.edge.object))} onNavigate={onNavigate} />
-          ) : (
-            <span className="muted">Empty. Double-click to write.</span>
-          )}
-        </div>
-      )}
-
-      <div className="row">
-        <button className="primary" disabled={!dirty && editing === false} onClick={() => void save()}>
-          Save
-        </button>
-        <span style={{ flex: 1 }} />
-        <button className="ghost" onClick={() => void remove()}>
-          Delete
-        </button>
-      </div>
     </div>
   )
 }
 
-/** Renders `[[ref]]` as a link, and marks the ones that point at nothing. */
-function Prose({
-  body,
-  known,
-  onNavigate,
-}: {
-  body: string
-  known: Set<string>
-  onNavigate: (ref: string) => void
-}) {
-  const parts = body.split(/(\[\[[^\]]+\]\])/g)
-  return (
-    <>
-      {parts.map((part, i) => {
-        const match = /^\[\[([^\]|]+)(?:\|([^\]]*))?\]\]$/.exec(part)
-        if (!match) return <span key={i}>{part}</span>
-        const ref = match[1]!.trim()
-        const label = match[2]?.trim() || ref.split('/').pop()!.replace(/-/g, ' ')
-        const broken = !known.has(ref)
-        return (
-          <span
-            key={i}
-            className={`wikilink ${broken ? 'broken' : ''}`}
-            title={broken ? `${ref} does not exist yet` : ref}
-            onClick={() => !broken && onNavigate(ref)}
-          >
-            {label}
-          </span>
-        )
-      })}
-    </>
+// ---- links ------------------------------------------------------------------
+
+/**
+ * What points here, and what this points at.
+ *
+ * Inverses are computed rather than stored, so "mentioned by" can never
+ * disagree with "mentions" — there is only one row, read from both ends.
+ */
+function Backlinks({ context, onOpen }: { context: RefContext; onOpen: (ref: string) => void }) {
+  const incoming = useMemo(() => {
+    const map = new Map<string, typeof context.incoming>()
+    for (const entry of context.incoming) {
+      const list = map.get(entry.link.relation) ?? []
+      list.push(entry)
+      map.set(entry.link.relation, list)
+    }
+    return [...map.entries()]
+  }, [context.incoming])
+
+  const outgoing = useMemo(
+    () => context.outgoing.filter((o) => o.link.relation !== 'mentions'),
+    [context.outgoing],
   )
-}
 
-function ContextPanel({
-  ctx,
-  onNavigate,
-}: {
-  ctx: NodeContext
-  onNavigate: (ref: string) => void
-}) {
+  // Read the relation from whichever end the reader is standing at. Under a
+  // place, the pages that live there are "residents", not "resides_in".
+  const say = (relation: string, direction?: 'inverse') => {
+    const entry = context.vocabulary[relation]
+    if (!entry) return relation
+    return direction === 'inverse' ? entry.inverseLabel : entry.label
+  }
+
   return (
     <>
-      <div className="panel stack">
-        <h3>Linked from here</h3>
-        {ctx.outgoing.length === 0 && <span className="muted">Nothing yet.</span>}
-        {ctx.outgoing.map(({ edge, target }) => (
-          <button
-            key={edge.id}
-            className="list-item"
-            disabled={!target}
-            onClick={() => target && onNavigate(target.ref)}
-          >
-            <span className="mono muted" style={{ minWidth: 68 }}>
-              {edge.predicate}
-            </span>
-            <span style={{ color: target ? 'var(--accent)' : 'var(--fail)' }}>
-              {target?.title ?? `${edge.object} (missing)`}
-            </span>
-          </button>
-        ))}
-      </div>
+      {outgoing.length > 0 && (
+        <SidePanel title="Points at">
+          <div className="flex flex-col gap-1.5">
+            {outgoing.map(({ link, target }) => (
+              <div key={link.id} className="flex min-w-0 items-center gap-1.5">
+                <span className="text-subtle-foreground shrink-0 font-mono text-[11px]">
+                  {say(link.relation)}
+                </span>
+                <RefChip refId={target?.ref ?? link.to} />
+              </div>
+            ))}
+          </div>
+        </SidePanel>
+      )}
 
-      <div className="panel stack">
-        <h3>Backlinks</h3>
-        {ctx.incoming.length === 0 && <span className="muted">Nothing links here.</span>}
-        {ctx.incoming.map(({ edge, source }) => (
-          <button
-            key={edge.id}
-            className="list-item"
-            disabled={!source}
-            onClick={() => source && onNavigate(source.ref)}
-          >
-            <span className="mono muted" style={{ minWidth: 68 }}>
-              {edge.predicate}
-            </span>
-            <span style={{ color: 'var(--accent)' }}>{source?.title ?? edge.subject}</span>
-          </button>
-        ))}
-      </div>
+      <SidePanel title="Referenced by" count={context.incoming.length}>
+        {context.incoming.length === 0 ? (
+          <p className="text-muted-foreground m-0 text-[13px]">Nothing links here yet.</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {incoming.map(([relation, entries]) => (
+              <div key={relation} className="flex flex-col gap-0.5">
+                <div className="text-subtle-foreground font-mono text-[11px]">
+                  {say(relation, 'inverse')}
+                </div>
+                {entries.map(({ link, source }) => (
+                  <button
+                    key={link.id}
+                    type="button"
+                    className="hover:bg-accent/50 flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1 py-1 text-left text-[13px]"
+                    onClick={() => onOpen(source?.ref ?? link.from)}
+                  >
+                    <span className="text-muted-foreground shrink-0">{source?.glyph ?? '?'}</span>
+                    <span className="min-w-0 flex-1 truncate">{source?.title ?? link.from}</span>
+                    <span className="text-subtle-foreground shrink-0 font-mono text-[11px]">
+                      {source?.subtitle}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </SidePanel>
 
-      {ctx.unresolved.length > 0 && (
-        <div className="panel stack">
-          <h3 style={{ color: 'var(--fail)' }}>Unresolved links</h3>
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-            These are referenced but do not exist. That is often a to-do list rather than a
-            mistake.
+      {context.unresolved.length > 0 && (
+        <SidePanel title="Points at nothing yet" tone="warn">
+          <div className="flex flex-wrap gap-1">
+            {context.unresolved.map((ref) => (
+              <code key={ref} className="ref-chip" data-state="broken">
+                <span className="text">{ref}</span>
+              </code>
+            ))}
+          </div>
+          <p className="text-muted-foreground mt-2 mb-0 text-xs">
+            Usually a to-do rather than a mistake — these are the pages someone meant to write.
           </p>
-          {ctx.unresolved.map((ref) => (
-            <div key={ref} className="mono" style={{ color: 'var(--fail)' }}>
-              {ref}
-            </div>
-          ))}
-        </div>
+        </SidePanel>
       )}
     </>
   )
 }
+
+export type { GameObject }

@@ -5,7 +5,7 @@
       "name": "starframe",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["dev"],
-      "port": 4326
+      "port": 4316
     }
   ]
 }

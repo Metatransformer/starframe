@@ -1,16 +1,17 @@
 import { newId, nowIso, type Prompt } from '@starframe/db'
 import { badRequest, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
-import { getNode, stripLinks } from './graph.js'
+import { getObject } from './objects.js'
+import { stripRefs, uniqueSlug } from './refs.js'
 import { assertCanWrite, type Actor } from './scope.js'
 
 /**
  * Compose the parts into the string a generator receives.
  *
- * The reason the PARTS are stored and not just the result: a style guide is a
- * node, so editing it re-composes every prompt that referenced it. A prompt
- * manager that stores only the final text cannot do that, which is why they all
- * stop being useful in week three.
+ * The reason the PARTS are stored and not just the result: art direction lives
+ * on an object, so editing that object re-composes every prompt that cited it.
+ * A prompt manager that stores only the final text cannot do that, which is why
+ * they all stop being useful in week three.
  */
 export function composePrompt(parts: {
   subject: string
@@ -25,27 +26,70 @@ export function composePrompt(parts: {
     .join(', ')
 }
 
+/**
+ * Objects a prompt may bind to as its style.
+ *
+ * The old code asked `kindKey === 'style-guide'` — a hardcoded string that
+ * quietly made the art module depend on the wiki's data. Now the art module
+ * asks for a CAPABILITY, and any type whose author declares `style-source`
+ * answers. Neither side names the other, which is what "modules connect through
+ * declared types, never through imports" was supposed to mean.
+ */
+export async function styleSources(ctx: Ctx, projectId: string) {
+  const types = await ctx.types.findBy({ projectId })
+  const keys = types.filter((t) => t.traits.includes('style-source')).map((t) => t.key)
+  if (keys.length === 0) return []
+  const objects = await ctx.objects.find({ where: { projectId, tombstoned: 0 } })
+  return objects
+    .filter((o) => keys.includes(o.typeKey))
+    .map((o) => ({ ref: o.ref, title: o.title, typeKey: o.typeKey }))
+}
+
+/**
+ * Reduce a page body to the sentences a generator can use.
+ *
+ * A style guide's body starts life as its type's template — headings and empty
+ * bullets. Collapsing that whitespace naively produced prompts ending in
+ * `## Direction ## Do - ## Do not -`, which is scaffolding leaking into the
+ * output. Dropping structural lines means an unwritten style guide contributes
+ * nothing at all, which is the honest answer.
+ */
+function proseOnly(markdown: string): string {
+  return markdown
+    .split('\n')
+    // Headings name the sections; they are not themselves direction. "Do not"
+    // reaching a generator as a positive instruction is worse than useless.
+    .filter((line) => !/^\s*#{1,6}\s/.test(line) && !/^\s*[-=_*]{3,}\s*$/.test(line))
+    .map((line) => line.replace(/^\s*([-*+]\s+|>\s+|\d+\.\s+)/, '').trim())
+    .filter((line) => line.length > 0)
+    .join(', ')
+    .replace(/\s+/g, ' ')
+}
+
 async function styleTextFor(ctx: Ctx, projectId: string, styleRef: string | null): Promise<string> {
   if (!styleRef) return ''
   try {
-    const node = await getNode(ctx, projectId, styleRef)
-    const fromField = typeof node.fields.directive === 'string' ? node.fields.directive : ''
-    return stripLinks(fromField || node.body).trim().replace(/\s+/g, ' ').slice(0, 600)
+    const object = await getObject(ctx, projectId, styleRef)
+    const directive = typeof object.fields.directive === 'string' ? object.fields.directive : ''
+    return proseOnly(stripRefs(directive || object.body)).slice(0, 600)
   } catch {
     return ''
   }
 }
 
-export async function listPrompts(ctx: Ctx, projectId: string, nodeRef?: string) {
+export async function listPrompts(ctx: Ctx, projectId: string, objectRef?: string) {
   const where: Record<string, unknown> = { projectId }
-  if (nodeRef) where.nodeRef = nodeRef
+  if (objectRef) where.objectRef = objectRef
   return ctx.prompts.find({ where, order: { updatedAt: 'DESC' }, take: 200 })
 }
 
 export async function getPrompt(ctx: Ctx, projectId: string, id: string): Promise<Prompt> {
-  const prompt = await ctx.prompts.findOneBy({ projectId, id })
-  if (!prompt) throw notFound('prompt')
-  return prompt
+  const byId = await ctx.prompts.findOneBy({ projectId, id })
+  if (byId) return byId
+  // Prompts are addressable as `prompt:<slug>`, so the slug resolves here too.
+  const bySlug = await ctx.prompts.findOneBy({ projectId, slug: id })
+  if (!bySlug) throw notFound('prompt')
+  return bySlug
 }
 
 export async function createPrompt(
@@ -54,7 +98,7 @@ export async function createPrompt(
   actor: Actor,
   input: {
     title: string
-    nodeRef?: string | null
+    objectRef?: string | null
     subject?: string
     styleRef?: string | null
     shot?: string
@@ -68,30 +112,34 @@ export async function createPrompt(
   const title = input.title.trim()
   if (!title) throw badRequest('a prompt needs a title')
 
-  // Seeding the subject from the node it depicts is the whole reason the art
+  // Seeding the subject from the page it depicts is the whole reason the art
   // studio lives next to the wiki instead of beside it in a separate tool.
   let subject = input.subject?.trim() ?? ''
-  if (!subject && input.nodeRef) {
-    const node = await getNode(ctx, projectId, input.nodeRef)
-    const summary = node.body.split('\n').find((line) => line.trim().length > 0) ?? ''
-    // Appearance, where a kind declares one, describes the thing. The opening
+  if (!subject && input.objectRef) {
+    const object = await getObject(ctx, projectId, input.objectRef)
+    // First real sentence, not the first non-empty line: on a page still
+    // holding its type's template that line is a heading like "## Appearance".
+    const summary = proseOnly(object.body).split(', ')[0] ?? ''
+    // Appearance, where a type declares one, describes the thing. The opening
     // prose line is a fallback and is often about plot rather than looks.
     const appearance =
-      typeof node.fields.appearance === 'string' ? node.fields.appearance : ''
-    subject = stripLinks([node.title, appearance || summary].filter(Boolean).join(', '))
+      typeof object.fields.appearance === 'string' ? object.fields.appearance : ''
+    subject = stripRefs([object.title, appearance || summary].filter(Boolean).join(', '))
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 400)
   }
 
   const style = await styleTextFor(ctx, projectId, input.styleRef ?? null)
+  const taken = new Set((await ctx.prompts.findBy({ projectId })).map((p) => p.slug))
   const now = nowIso()
 
   const prompt = await ctx.prompts.save(
     ctx.prompts.create({
       id: newId('prm'),
       projectId,
-      nodeRef: input.nodeRef ?? null,
+      slug: uniqueSlug(title, taken, 'prompt'),
+      objectRef: input.objectRef ?? null,
       title,
       subject,
       styleRef: input.styleRef ?? null,
@@ -110,7 +158,7 @@ export async function createPrompt(
       status: 'draft',
       provider: null,
       costUsd: 0,
-      hatKey: actor.hatKey ?? 'art-director',
+      roleKey: actor.roleKey ?? 'art-director',
       createdAt: now,
       updatedAt: now,
     }),
@@ -118,11 +166,11 @@ export async function createPrompt(
 
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: actor.hatKey,
+    roleKey: actor.roleKey,
     action: 'prompt.create',
-    target: prompt.id,
+    target: `prompt:${prompt.slug}`,
     cardId: actor.cardId,
-    detail: { title, nodeRef: input.nodeRef ?? null },
+    detail: { title, objectRef: input.objectRef ?? null },
   })
   return prompt
 }
@@ -143,7 +191,7 @@ export async function updatePrompt(
       | 'detail'
       | 'negative'
       | 'referenceRefs'
-      | 'nodeRef'
+      | 'objectRef'
       | 'status'
     >
   >,
@@ -165,9 +213,9 @@ export async function updatePrompt(
   const saved = await ctx.prompts.save(prompt)
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: actor.hatKey,
+    roleKey: actor.roleKey,
     action: 'prompt.update',
-    target: id,
+    target: `prompt:${saved.slug}`,
     cardId: actor.cardId,
     detail: { fields: Object.keys(patch) },
   })
@@ -179,8 +227,9 @@ export async function deletePrompt(ctx: Ctx, projectId: string, id: string): Pro
 }
 
 /**
- * Re-compose every prompt bound to a style guide. This is the payoff for storing
- * parts: change the art direction once, and every prompt that cited it updates.
+ * Re-compose every prompt bound to a style source. This is the payoff for
+ * storing parts: change the art direction once, and every prompt that cited it
+ * updates.
  */
 export async function recomposeForStyle(
   ctx: Ctx,

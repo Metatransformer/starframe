@@ -3,14 +3,15 @@ import {
   Asset,
   BoardColumn,
   Card,
-  createDataSource,
-  Edge,
-  GraphNode,
-  Hat,
-  Kind,
-  Predicate,
+  GameObject,
+  Link,
+  ObjectType,
   Project,
   Prompt,
+  Relation,
+  Role,
+  assetRootFromEnv,
+  createDataSource,
   describeStore,
   type StoreConfig,
 } from '@starframe/db'
@@ -19,12 +20,14 @@ import type { DataSource, Repository } from 'typeorm'
 export interface Ctx {
   ds: DataSource
   store: string
+  /** Directory that holds uploaded and generated art. */
+  assetRoot: string
   projects: Repository<Project>
-  kinds: Repository<Kind>
-  predicates: Repository<Predicate>
-  nodes: Repository<GraphNode>
-  edges: Repository<Edge>
-  hats: Repository<Hat>
+  types: Repository<ObjectType>
+  relations: Repository<Relation>
+  objects: Repository<GameObject>
+  links: Repository<Link>
+  roles: Repository<Role>
   columns: Repository<BoardColumn>
   cards: Repository<Card>
   prompts: Repository<Prompt>
@@ -32,18 +35,22 @@ export interface Ctx {
   activity: Repository<Activity>
 }
 
-export async function createContext(config: StoreConfig): Promise<Ctx> {
+export async function createContext(
+  config: StoreConfig,
+  assetRoot = assetRootFromEnv(),
+): Promise<Ctx> {
   const ds = createDataSource(config)
   await ds.initialize()
   return {
     ds,
     store: describeStore(config),
+    assetRoot,
     projects: ds.getRepository(Project),
-    kinds: ds.getRepository(Kind),
-    predicates: ds.getRepository(Predicate),
-    nodes: ds.getRepository(GraphNode),
-    edges: ds.getRepository(Edge),
-    hats: ds.getRepository(Hat),
+    types: ds.getRepository(ObjectType),
+    relations: ds.getRepository(Relation),
+    objects: ds.getRepository(GameObject),
+    links: ds.getRepository(Link),
+    roles: ds.getRepository(Role),
     columns: ds.getRepository(BoardColumn),
     cards: ds.getRepository(Card),
     prompts: ds.getRepository(Prompt),
@@ -76,3 +83,6 @@ export const conflict = (msg: string, detail: Record<string, unknown> = {}): Sta
 
 export const forbidden = (msg: string, detail: Record<string, unknown> = {}): StarframeError =>
   new StarframeError(msg, 'scope_denied', 403, detail)
+
+export const tooLarge = (msg: string, detail: Record<string, unknown> = {}): StarframeError =>
+  new StarframeError(msg, 'too_large', 413, detail)

@@ -1,19 +1,32 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { api, setActingAs, type Hat, type Kind, type Project, type Stats } from './lib/api.js'
-import { EmptyState, UiProvider, useUi } from './lib/ui.js'
+import { Bot, ChevronLeft, X } from 'lucide-react'
+import { api, setActingAs, type Project, type Role, type Stats, type TypeWithUsage } from './lib/api.js'
+import { EmptyState, StatusDot, UiProvider, useUi } from './lib/ui.js'
+import { RefProvider, forgetResolved } from './lib/refs.js'
+import { Palette } from './lib/Palette.js'
 import { ProjectPicker } from './screens/ProjectPicker.js'
+import { Settings } from './screens/Settings.js'
+import { ChatPanel } from './panels/ChatPanel.js'
 import { WikiModule } from './modules/WikiModule.js'
+import { SchemaModule } from './modules/SchemaModule.js'
 import { ArtModule } from './modules/ArtModule.js'
 import { BoardModule } from './modules/BoardModule.js'
-import { HatsModule } from './modules/HatsModule.js'
+import { RolesModule } from './modules/RolesModule.js'
 import { AdoptionModule } from './modules/AdoptionModule.js'
+import { Cartridge } from '@/components/cartridge'
+import { StarMark } from '@/components/logo'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { cn } from '@/lib/utils'
 
 export function App() {
   return (
     <UiProvider>
       <Routes>
         <Route path="/" element={<ProjectPicker />} />
+        <Route path="/settings" element={<Settings />} />
         <Route path="/p/:pid" element={<Navigate to="board" replace />} />
         <Route path="/p/:pid/:surface" element={<Workspace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -23,24 +36,40 @@ export function App() {
 }
 
 /**
- * A HAT IS A MODE. A SURFACE IS A PLACE.
+ * Which surface a role opens into.
  *
- * Hats used to navigate too, which meant the rail could light "producer" and
- * "Wiki" at once while producer routes to the board — two "you are here"
- * markers disagreeing inside a 216px column. Wearing a hat sends it on every
- * request (see below); it changes what you are ALLOWED to do, not where you
- * are. So it no longer moves you, and it gets a filled row instead of the gold
- * edge rule that means "this is the page you are on".
+ * The rail is ROLES, not modules — a role is what you are doing, and the tools
+ * follow from that. Anything not listed lands in the wiki, which is the correct
+ * default: most roles are mostly authoring.
  */
+const ROLE_SURFACE: Record<string, string> = {
+  producer: 'board',
+  'art-director': 'art',
+}
+
+/** `[key, label, cartridge plate]`. The plate is drawn, never the label. */
+const SURFACES: Array<[string, string, string]> = [
+  ['board', 'Board', 'producer'],
+  ['wiki', 'Wiki', 'doc'],
+  ['art', 'Art Studio', 'art-director'],
+  ['schema', 'Schema', 'node'],
+  ['roles', 'Crew & Scopes', 'character'],
+]
 
 export interface WorkspaceData {
   project: Project
-  kinds: Kind[]
-  hats: Hat[]
+  types: TypeWithUsage[]
+  roles: Role[]
   stats: Stats | null
-  activeHat: string | null
+  activeRole: string | null
   reload: () => void
 }
+
+/** The one rail-button shape, shared by roles and surfaces so they read as one list. */
+const railItem = cn(
+  'w-full justify-start gap-2 px-2 font-normal',
+  'data-[active]:bg-accent data-[active]:text-foreground',
+)
 
 function Workspace() {
   const { pid = '', surface = 'board' } = useParams()
@@ -48,25 +77,25 @@ function Workspace() {
   const { attempt } = useUi()
 
   const [project, setProject] = useState<Project | null>(null)
-  const [kinds, setKinds] = useState<Kind[]>([])
-  const [hats, setHats] = useState<Hat[]>([])
+  const [types, setTypes] = useState<TypeWithUsage[]>([])
+  const [roles, setRoles] = useState<Role[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
-  const [activeHat, setActiveHat] = useState<string | null>(null)
+  const [activeRole, setActiveRole] = useState<string | null>(null)
   const [store, setStore] = useState('')
   const [loading, setLoading] = useState(true)
 
   const reload = useCallback(() => {
     void attempt(async () => {
-      const [p, k, h, s, health] = await Promise.all([
+      const [p, t, r, s, health] = await Promise.all([
         api.project(pid),
-        api.kinds(pid),
-        api.hats(pid),
+        api.types(pid),
+        api.roles(pid),
         api.stats(pid),
         api.health(),
       ])
       setProject(p)
-      setKinds(k)
-      setHats(h)
+      setTypes(t)
+      setRoles(r)
       setStats(s)
       setStore(health.store)
       setLoading(false)
@@ -74,214 +103,272 @@ function Workspace() {
   }, [pid, attempt])
 
   useEffect(() => {
+    forgetResolved()
     reload()
   }, [reload])
 
-  // Wearing a hat in the UI sends it on every request, so the studio is subject
-  // to the same scope checks an agent is. If the art-director hat cannot write
-  // characters, neither can you while wearing it — which is the only way to
-  // find out that a scope is wrong before an agent does.
+  // Holding a role in the UI sends it on every request, so the studio is subject
+  // to the same scope checks an agent is. If the art-director role cannot write
+  // characters, neither can you while holding it — which is the only way to find
+  // out that a scope is wrong before an agent does.
   useEffect(() => {
-    setActingAs({ actor: 'human:local', hat: activeHat, card: null })
-  }, [activeHat])
+    setActingAs({ actor: 'human:local', role: activeRole, card: null })
+  }, [activeRole])
 
-  // Toggling: clicking the hat you are wearing takes it off. A mode you cannot
-  // leave is a trap, and "no hat" is a legitimate state — it is how you look at
-  // the project without a scope narrowing what you can see.
-  // `null` takes the hat off outright — that is the topbar's ✕, which should not
-  // depend on which hat happens to be worn.
-  const pickHat = (key: string | null) => {
-    setActiveHat((prev) => (key !== null && prev === key ? null : key))
+  const pickRole = (key: string | null) => {
+    setActiveRole(key)
+    if (key) navigate(`/p/${pid}/${ROLE_SURFACE[key] ?? 'wiki'}`)
   }
 
   if (loading || !project) {
-    return (
-      <div className="content">
-        <p className="dim">Loading…</p>
-      </div>
-    )
+    return <div className="text-muted-foreground p-4 text-[13px]">Loading…</div>
   }
 
-  const data: WorkspaceData = { project, kinds, hats, stats, activeHat, reload }
+  const data: WorkspaceData = { project, types, roles, stats, activeRole, reload }
 
   return (
-    <div className="app">
-      <nav className="rail">
-        <div className="rail-head">
-          <div className="rail-title">{project.name}</div>
-          <div className="kicker" style={{ marginTop: 3 }}>
-            {project.template ?? 'blank'}
+    <RefProvider projectId={pid}>
+      {/* Three columns: nav, surface, chat. `minmax(0,1fr)` on the middle one so
+          a wide board scrolls inside itself instead of shoving the chat panel
+          off the right edge. */}
+      <div className="grid h-full grid-cols-[228px_minmax(0,1fr)_auto] overflow-hidden">
+        <nav className="border-border bg-card flex min-h-0 flex-col gap-1 overflow-y-auto border-r px-2 py-3">
+          <div className="flex items-center gap-2 px-2 pb-2">
+            <StarMark size={18} frame={false} />
+            <div className="min-w-0">
+              <div className="truncate text-[13px] leading-tight font-medium">{project.name}</div>
+              <div className="kicker mt-1">{project.template ?? 'blank'}</div>
+            </div>
           </div>
-        </div>
 
-        {/*
-          Adoption sits ABOVE the hats and outside them. No hat owns it — the
-          producer does not adopt the assets layer on behalf of the art
-          director. It is the frame every hat works inside, so it is the first
-          thing in the rail and it is scoped to the project, not to a role.
-        */}
-        <div className="rail-section kicker">Project</div>
-        <div className="list">
-          <button
-            className={`list-item ${surface === 'adoption' ? 'active' : ''}`}
+          <Separator className="my-1" />
+
+          {/*
+            Adoption sits ABOVE the roles and outside them. No role owns it — the
+            producer does not adopt the assets layer on behalf of the art
+            director. It is the frame every role works inside, so it is the first
+            thing in the rail and it is scoped to the project, not to a person.
+          */}
+          <div className="kicker px-2 pt-2 pb-1.5">Project</div>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-active={surface === 'adoption' || undefined}
             onClick={() => navigate(`/p/${pid}/adoption`)}
+            className={railItem}
           >
-            Adoption
-          </button>
-        </div>
+            <Cartridge name="node" className={surface === 'adoption' ? 'text-primary' : 'text-muted-foreground'} />
+            <span className="flex-1 text-left">Adoption</span>
+          </Button>
 
-        <div className="rail-section kicker" id="rail-hats">
-          Hats
-        </div>
-        <div className="list" role="group" aria-labelledby="rail-hats">
-          {hats.map((hat) => (
-            <button
-              key={hat.key}
-              className="hat"
-              aria-pressed={activeHat === hat.key}
-              onClick={() => pickHat(hat.key)}
-              title={hat.description}
+          <div className="kicker px-2 pt-4 pb-1.5">Roles</div>
+          {roles.map((role) => (
+            <Button
+              key={role.key}
+              variant="ghost"
+              size="sm"
+              data-active={activeRole === role.key || undefined}
+              onClick={() => pickRole(role.key)}
+              title={role.description}
+              className={railItem}
             >
-              <span className="hat-glyph" aria-hidden="true">
-                {hat.glyph}
-              </span>
-              <span className="hat-label">{hat.label}</span>
-              {/* Status by colour ALONE is unreadable to a third of colourblind
-                  users. The dot is decorative; the word carries the meaning. */}
-              <span className={`dot ${hat.status}`} aria-hidden="true" />
-              <span className="sr-only">{hat.status}</span>
-            </button>
+              <Cartridge
+                name={role.key}
+                glyph={role.glyph}
+                className={activeRole === role.key ? 'text-primary' : 'text-muted-foreground'}
+              />
+              <span className="min-w-0 flex-1 truncate text-left">{role.label}</span>
+              <StatusDot status={role.status} title={`${role.label}: ${role.status}`} />
+            </Button>
           ))}
-        </div>
 
-        <div className="rail-section kicker">Surfaces</div>
-        <div className="list">
-          {[
-            ['board', 'Board'],
-            ['wiki', 'Wiki'],
-            ['art', 'Art Studio'],
-            ['hats', 'Crew & Scopes'],
-          ].map(([key, label]) => (
-            <button
+          <div className="kicker px-2 pt-4 pb-1.5">Surfaces</div>
+          {SURFACES.map(([key, label, plate]) => (
+            <Button
               key={key}
-              className={`list-item ${surface === key ? 'active' : ''}`}
+              variant="ghost"
+              size="sm"
+              data-active={surface === key || undefined}
               onClick={() => navigate(`/p/${pid}/${key}`)}
+              className={railItem}
             >
-              {label}
-            </button>
+              <Cartridge
+                name={plate}
+                className={surface === key ? 'text-primary' : 'text-muted-foreground'}
+              />
+              <span className="flex-1 text-left">{label}</span>
+            </Button>
           ))}
+
+          <div className="flex-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground w-full justify-start gap-2 px-2 font-normal"
+            onClick={() => navigate('/settings')}
+          >
+            <Bot className="size-3.5" />
+            Agents &amp; keys
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground w-full justify-start gap-2 px-2 font-normal"
+            onClick={() => navigate('/')}
+          >
+            <ChevronLeft className="size-3.5" />
+            All projects
+          </Button>
+        </nav>
+
+        <div className="flex min-w-0 flex-col overflow-hidden">
+          <header className="border-border flex h-11 shrink-0 items-center gap-2 border-b px-3">
+            <span className="kicker">{surface}</span>
+
+            {activeRole && (
+              <Badge variant="outline" className="border-primary/50 gap-1 pr-1">
+                <span className="text-muted-foreground">acting as</span>
+                {roles.find((r) => r.key === activeRole)?.label}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="size-4 rounded-sm"
+                  aria-label="Stop acting as this role"
+                  onClick={() => pickRole(null)}
+                >
+                  <X />
+                </Button>
+              </Badge>
+            )}
+
+            <span className="flex-1" />
+
+            <Palette pid={pid} />
+
+            {stats && (
+              <>
+                <Badge variant="outline" className="tabular font-mono">
+                  {stats.objects} pages
+                </Badge>
+                <Badge variant="outline" className="tabular font-mono">
+                  {stats.assets} images
+                </Badge>
+                <Badge
+                  variant="outline"
+                  title="References that point at something not written yet — usually a to-do"
+                  className={cn(
+                    'tabular font-mono',
+                    stats.brokenLinks > 0 && 'border-[var(--fail)] text-[var(--fail)]',
+                  )}
+                >
+                  {stats.brokenLinks} unwritten
+                </Badge>
+                <Badge variant="outline" className="tabular font-mono">
+                  ${stats.spentToday.toFixed(2)} today
+                </Badge>
+              </>
+            )}
+            <Badge variant="outline" className="text-subtle-foreground font-mono">
+              {store}
+            </Badge>
+          </header>
+
+          <div className="min-h-0 flex-1 overflow-auto p-4">
+            {surface === 'adoption' && <AdoptionModule pid={pid} data={data} />}
+            {surface === 'board' && <BoardModule pid={pid} data={data} />}
+            {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
+            {surface === 'art' && <ArtModule pid={pid} data={data} />}
+            {surface === 'schema' && <SchemaModule pid={pid} data={data} />}
+            {surface === 'roles' && <RolesModule pid={pid} data={data} />}
+            {surface !== 'adoption' && !SURFACES.some(([key]) => key === surface) && (
+              <EmptyState
+                title="No such surface"
+                what="That module is not installed in this project."
+                cli={`starframe module add ${surface}`}
+              />
+            )}
+          </div>
+
+          <CrewStrip
+            pid={pid}
+            roles={roles}
+            onTake={reload}
+            activeRole={activeRole}
+            onHold={pickRole}
+          />
         </div>
 
-        <div style={{ flex: 1 }} />
-        <div className="rail-section">
-          <button className="ghost" style={{ width: '100%' }} onClick={() => navigate('/')}>
-            ← All projects
-          </button>
-        </div>
-      </nav>
-
-      <div className="main">
-        <header className="topbar">
-          <span className="kicker">{surface}</span>
-          {activeHat && (
-            <span className="badge" style={{ borderColor: 'var(--accent-dim)' }}>
-              wearing: {hats.find((h) => h.key === activeHat)?.label}
-              <button
-                className="ghost"
-                style={{ padding: '0 0 0 8px', fontSize: 11 }}
-                onClick={() => pickHat(null)}
-              >
-                ✕
-              </button>
-            </span>
-          )}
-          <span className="spacer" />
-          {stats && (
-            <>
-              <span className="badge">{stats.nodes} nodes</span>
-              <span
-                className="badge"
-                style={stats.brokenLinks ? { color: 'var(--fail)', borderColor: 'var(--fail)' } : {}}
-              >
-                {stats.brokenLinks} broken links
-              </span>
-              <span className="badge">${stats.spentToday.toFixed(2)} today</span>
-            </>
-          )}
-          <span className="badge">{store}</span>
-        </header>
-
-        <div className="content">
-          {surface === 'adoption' && <AdoptionModule pid={pid} data={data} />}
-          {surface === 'board' && <BoardModule pid={pid} data={data} />}
-          {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
-          {surface === 'art' && <ArtModule pid={pid} data={data} />}
-          {surface === 'hats' && <HatsModule pid={pid} data={data} />}
-          {!['adoption', 'board', 'wiki', 'art', 'hats'].includes(surface) && (
-            <EmptyState
-              title="No such surface"
-              what="That module is not installed in this project."
-              cli={`starframe module add ${surface}`}
-            />
-          )}
-        </div>
-
-        <CrewStrip pid={pid} hats={hats} onTake={reload} activeHat={activeHat} onWear={pickHat} />
+        {/* Third column, not an overlay. A panel that floats over the board covers
+            the thing the agent is editing, and you end up toggling it constantly. */}
+        <ChatPanel
+          pid={pid}
+          role={activeRole}
+          roleLabel={
+            activeRole ? (roles.find((r) => r.key === activeRole)?.label ?? activeRole) : null
+          }
+        />
       </div>
-    </div>
+    </RefProvider>
   )
 }
 
 function CrewStrip({
   pid,
-  hats,
+  roles,
   onTake,
-  activeHat,
-  onWear,
+  activeRole,
+  onHold,
 }: {
   pid: string
-  hats: Hat[]
+  roles: Role[]
   onTake: () => void
-  activeHat: string | null
-  onWear: (key: string) => void
+  activeRole: string | null
+  onHold: (key: string) => void
 }) {
   const { attempt, toast } = useUi()
 
   const take = async (key: string) => {
     // No confirmation. The promise of a control surface over an agentic process
     // is that a human can seize the wheel instantly; a modal breaks that promise.
-    const hat = await attempt(() => api.takeHat(pid, key))
-    if (hat) {
-      toast(`You are wearing the ${hat.label} hat`)
-      onWear(key)
+    const role = await attempt(() => api.takeRole(pid, key))
+    if (role) {
+      toast(`You now hold the ${role.label} role`)
+      onHold(key)
       onTake()
     }
   }
 
   return (
-    <div className="crew">
-      {hats.map((hat) => (
-        <button
-          key={hat.key}
-          className="crew-item"
-          onClick={() => void take(hat.key)}
+    <div className="border-border bg-card flex shrink-0 items-center gap-1 overflow-x-auto border-t px-2 py-1.5">
+      {roles.map((role) => (
+        <Button
+          key={role.key}
+          variant="ghost"
+          size="sm"
+          data-active={activeRole === role.key || undefined}
+          onClick={() => void take(role.key)}
           title={
-            hat.holderType === 'unassigned'
-              ? `Take the ${hat.label} hat`
-              : `Take the ${hat.label} hat from ${hat.holderRef}`
+            role.holderType === 'unassigned'
+              ? `Take the ${role.label} role`
+              : `Take the ${role.label} role from ${role.holderRef}`
           }
-          style={activeHat === hat.key ? { color: 'var(--ink)', background: 'var(--panel)' } : {}}
-        >
-          <span className={`dot ${hat.status}`} />
-          <span>{hat.glyph}</span>
-          <span style={{ fontSize: 12 }}>{hat.label}</span>
-          <span className="mono muted">
-            {hat.holderType === 'unassigned' ? 'free' : (hat.holderRef ?? hat.holderType)}
-          </span>
-          {hat.spentToday > 0 && (
-            <span className="mono muted">${hat.spentToday.toFixed(2)}</span>
+          className={cn(
+            'text-muted-foreground shrink-0 gap-2 px-2 font-normal',
+            'data-[active]:bg-accent data-[active]:text-foreground',
           )}
-        </button>
+        >
+          <StatusDot status={role.status} />
+          <Cartridge name={role.key} glyph={role.glyph} size={14} />
+          <span className="text-[12px]">{role.label}</span>
+          <span className="text-subtle-foreground font-mono text-[11px]">
+            {role.holderType === 'unassigned' ? 'free' : (role.holderRef ?? role.holderType)}
+          </span>
+          {role.spentToday > 0 && (
+            <span className="tabular text-subtle-foreground font-mono text-[11px]">
+              ${role.spentToday.toFixed(2)}
+            </span>
+          )}
+        </Button>
       ))}
     </div>
   )

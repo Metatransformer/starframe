@@ -22,7 +22,16 @@
     // whole workspace rather than per-package: tsx resolves one tsconfig from
     // cwd and applies it only to files matching this `include`.
     "experimentalDecorators": true,
-    "emitDecoratorMetadata": false
+    "emitDecoratorMetadata": false,
+
+    // `@/` is the studio's own alias, declared in apps/web/tsconfig.json for
+    // editors and in vite.config.ts for the bundle. Neither is what `pnpm
+    // typecheck` reads: `tsc -b` builds THIS config, and it covers apps/*/src
+    // (see `include` below), so without the mapping here every shadcn import in
+    // the studio is an unresolved module and the whole check is noise. This
+    // also covers apps/desktop, which has no tsconfig of its own and so
+    // resolves through here.
+    "paths": { "@/*": ["./apps/web/src/*"] }
   },
   "include": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx", "apps/*/src/**/*.ts", "apps/*/src/**/*.tsx"]
 }

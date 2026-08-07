@@ -5,13 +5,13 @@ export * from './entities/Activity.js'
 export * from './entities/Asset.js'
 export * from './entities/BoardColumn.js'
 export * from './entities/Card.js'
-export * from './entities/Edge.js'
-export * from './entities/GraphNode.js'
-export * from './entities/Hat.js'
-export * from './entities/Kind.js'
-export * from './entities/Predicate.js'
+export * from './entities/GameObject.js'
+export * from './entities/Link.js'
+export * from './entities/ObjectType.js'
 export * from './entities/Project.js'
 export * from './entities/Prompt.js'
+export * from './entities/Relation.js'
+export * from './entities/Role.js'
 
 /** Sortable, readable, collision-safe enough for a single-project graph. */
 export function newId(prefix: string): string {

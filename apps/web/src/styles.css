@@ -1,360 +1,528 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Self-hosted. A desktop app that needs a CDN to render text is a desktop app
+   that breaks on a plane. See DESIGN.md → Typography. */
 @import '@fontsource-variable/gabarito';
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
 @import '@fontsource-variable/newsreader';
 
 /*
-  WORKBENCH — the studio register.
+  STARFRAME — the design system.
+  Source of truth is DESIGN.md at the repo root. This file is its implementation;
+  if the two disagree, DESIGN.md wins and this file is the bug.
 
-  Every value here is DESIGN.md's, not this file's. When the two disagree,
-  DESIGN.md wins and this file is the bug. Three rules are load-bearing enough
-  that breaking them is worth calling out where someone editing will see it:
+  One system, two registers, switched by [data-register] on <html>:
+    workbench — the studio. Dark, TRULY achromatic (R=G=B), dense, no illustration.
+    overworld — storefront, docs, public world explorer. Warm newsprint, loud.
 
-  1. THE SURROUND IS TRULY ACHROMATIC — R = G = B, exactly, in every grey. A
-     tint anywhere in the chrome shifts the perceived hue of every thumbnail and
-     viewport the user is judging their own art in. A gallery paints its walls
-     neutral for the same reason.
-
-  2. GOLD IS THE ACCENT AND IS NEVER A STATUS. Gold means Starframe itself — a
-     link, a primary action, an active tab, the focus ring. The moment gold also
-     means "passing" or "adopted", the user stops being able to read the screen
-     at a glance, because the colour that meant "you can act on this" now
-     sometimes means "the machine is telling you something".
-
-  3. STATUS IS NEVER CHROME. The four status hues appear on dots, on the border
-     of one specific element, or on one specific value. Never a panel fill.
-
-  Fonts are self-hosted (@fontsource) because a desktop app that needs a CDN to
-  render text is a desktop app that breaks on a plane.
+  Never two component libraries. The same shadcn primitives render in both.
 */
 
-:root,
-:root[data-register='workbench'] {
-  --background: #0a0a0a;
-  --card: #141414;
-  --muted: #1c1c1c;
-  --art-mat: #1a1a1a; /* the ONLY surface the user's art may sit on */
-  --border: #262626;
-  --border-strong: #333333;
+/* Departure Mono is the retro accent voice and it is a bitmap face: it renders
+   at 11px or 22px ONLY, uppercase, smoothing off, and never inside the
+   workbench. Off those exact multiples it turns to mush. */
+@font-face {
+  font-family: 'Departure Mono';
+  src: url('/fonts/DepartureMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
 
-  --foreground: #ededed; /* 16.9:1 */
-  --muted-foreground: #a1a1a1; /*  7.7:1 */
-  --subtle-foreground: #737373; /*  4.2:1 — decorative / disabled ONLY */
+@theme inline {
+  --font-display: 'Gabarito Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-serif: 'Newsreader Variable', Georgia, serif;
+  --font-pixel: 'Departure Mono', ui-monospace, monospace;
 
-  --primary: #e8b54a; /* 10.5:1 — Starframe itself, never a status */
-  --primary-foreground: #1a1305;
-  --ring: #e8b54a;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
 
+  /* Starframe additions on top of the shadcn contract. */
+  --color-border-strong: var(--border-strong);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-gold: var(--gold);
+  --color-gold-text: var(--gold-text);
+  --color-art-mat: var(--art-mat);
+  --color-pass: var(--pass);
+  --color-fail: var(--fail);
+  --color-working: var(--working);
+  --color-blocked: var(--blocked);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 6px);
+}
+
+/*
+  STATUS — four, one meaning each, identical in both registers.
+  The accent is NEVER a status. Gold means "Starframe itself": a link, a primary
+  action, the logo, an active tab, the live tile. It never means running,
+  passing, failing or blocked. That is why --working is cyan and not amber.
+*/
+:root {
   --pass: #4ade80;
   --fail: #f0564a;
   --working: #4cb8e8;
   --blocked: #a78bfa;
-
-  --radius: 4px;
-
-  --display: 'Gabarito Variable', ui-sans-serif, system-ui, sans-serif;
-  --ui: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
-  --mono: 'Geist Mono Variable', ui-monospace, monospace;
-  --prose: 'Newsreader Variable', Georgia, serif;
+  --radius: 0.25rem;
 }
 
-* { box-sizing: border-box; }
+/* ---------------------------------------------------------------------------
+   WORKBENCH — the studio. Default register.
 
-html, body, #root { height: 100%; }
+   R = G = B exactly. Any tint in the surround shifts the perceived hue of every
+   thumbnail, render and viewport on screen. A gallery paints its walls neutral
+   for the same reason. Do not "warm this up".
+   --------------------------------------------------------------------------- */
+:root,
+[data-register='workbench'] {
+  --background: #0a0a0a;
+  --card: #141414;
+  --popover: #141414;
+  --muted: #1c1c1c;
+  --secondary: #1c1c1c;
+  --accent: #1c1c1c; /* shadcn --accent is the hover surface, NOT the brand */
+  --border: #262626;
+  --input: #262626;
+  --border-strong: #333333;
+  --art-mat: #1a1a1a;
 
-body {
-  margin: 0;
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--ui);
-  font-size: 14px;
-  line-height: 1.5;
-  /* Non-negotiable in a product with a cost ledger and a debt board. */
-  font-variant-numeric: tabular-nums;
-  -webkit-font-smoothing: antialiased;
+  --foreground: #ededed; /* 16.9:1 */
+  --card-foreground: #ededed;
+  --popover-foreground: #ededed;
+  --secondary-foreground: #ededed;
+  --accent-foreground: #ededed;
+  --muted-foreground: #a1a1a1; /*  7.7:1 */
+  --subtle-foreground: #737373; /*  4.2:1 — decorative / disabled ONLY */
+
+  --primary: #e8b54a; /* 10.5:1 */
+  --primary-foreground: #1a1305; /*  9.8:1 on primary */
+  --ring: #e8b54a;
+
+  --destructive: #f0564a;
+  --destructive-foreground: #1a0605;
+
+  --gold: #e8b54a;
+  --gold-text: #e8b54a; /* on dark, gold IS legible as text (10.5:1) */
+
+  color-scheme: dark;
 }
 
-a { color: var(--primary); text-decoration: none; }
-a:hover { text-decoration: underline; }
+/* ---------------------------------------------------------------------------
+   OVERWORLD — storefront, docs, public world explorer, showcase.
 
-button, input, textarea, select {
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--foreground);
-  background: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 5px 10px;
-}
-button, input, select { height: 28px; } /* 28px, not shadcn's 36px */
-textarea { resize: vertical; height: auto; }
+   Warm newsprint. Safe only because art still hangs on --art-mat, never on the
+   paper. Gold is 1.7:1 here, so it is a MARKER — a highlighter rule, a focus
+   ring, the live tile — and never text or a button fill. Use --gold-text
+   (#8A6218, 4.8:1) for links and small text.
+   --------------------------------------------------------------------------- */
+[data-register='overworld'] {
+  --background: #f4efe6; /* newsprint */
+  --card: #fffaf1; /* cream */
+  --popover: #fffaf1;
+  --muted: #e9e1d3;
+  --secondary: #e9e1d3;
+  --accent: #e9e1d3;
+  --border: #d8cdbb;
+  --input: #d8cdbb;
+  --border-strong: #b9ab93;
+  --rule: #171412;
+  --art-mat: #1a1a1a; /* art hangs on grey even here */
 
-/* Focus is 2px gold at 2px offset, OUTSIDE the control, on every register. */
-input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-button { cursor: pointer; }
-button:hover { border-color: var(--border-strong); background: var(--card); }
-button.primary {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-foreground);
-  font-weight: 600;
-}
-button.primary:hover { filter: brightness(1.08); }
-button.ghost { background: transparent; border-color: transparent; color: var(--muted-foreground); }
-button.ghost:hover { color: var(--foreground); background: var(--muted); }
-button:disabled { opacity: 0.4; cursor: not-allowed; }
+  --foreground: #171412; /* 16.0:1 — warm black, NEVER #000 */
+  --card-foreground: #171412;
+  --popover-foreground: #171412;
+  --secondary-foreground: #171412;
+  --accent-foreground: #171412;
+  --muted-foreground: #6b6156; /*  5.3:1 */
+  --subtle-foreground: #8a8075;
 
-.kicker {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--subtle-foreground);
-  font-weight: 500;
-}
-.mono, .data { font-family: var(--mono); font-size: 12.5px; }
-.dim { color: var(--muted-foreground); }
-.muted { color: var(--subtle-foreground); }
+  --primary: #171412; /* the CTA is ink, not gold */
+  --primary-foreground: #fffaf1;
+  --ring: #e8b54a;
 
-/* Carries meaning that is otherwise encoded only in colour — the status dots.
-   `display: none` would drop it from the accessibility tree too, which is the
-   whole point of the element, so it is clipped to a 1px box instead. */
-.sr-only {
-  position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
+  --destructive: #c4321f;
+  --destructive-foreground: #fffaf1;
+
+  --gold: #e8b54a; /* marker only — never text, never a fill */
+  --gold-text: #8a6218; /* 4.8:1 — links, small text, icons */
+
+  color-scheme: light;
 }
 
-/* ---- app frame ---- */
-.app { display: grid; grid-template-columns: 216px 1fr; height: 100%; }
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
 
-.rail {
-  background: var(--card);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    margin: 0;
+    /* Workbench base is 14px; 13px is the workhorse UI size and lives on
+       controls, not on the document. */
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* Gabarito is the one element present in both registers, which is what makes
+     them read as one company. */
+  h1,
+  h2 {
+    @apply font-display;
+    letter-spacing: -0.01em;
+    margin: 0;
+    font-weight: 600;
+  }
+  h1 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  h2 {
+    font-size: 16px;
+    line-height: 1.3;
+  }
+  h3 {
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  /* Every number that stacks vertically aligns. Non-negotiable in a product
+     with a cost ledger. */
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  a {
+    color: var(--gold-text);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+
+  /* One focus treatment everywhere, both registers: 2px gold, 2px offset.
+     shadcn ships a 3px translucent ring; the higher-specificity selector below
+     zeroes it so focus reads the same on a button, a link and a table row. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  [data-slot]:focus-visible {
+    --tw-ring-shadow: 0 0 #0000;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
-.rail-head { padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
-.rail-title { font-family: var(--display); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-.rail-section { padding: 12px 14px 4px; }
+
+@layer components {
+  /* The kicker is the small-caps label voice of the workbench. */
+  .kicker {
+    @apply font-mono text-subtle-foreground;
+    font-size: 11px;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 500;
+  }
+
+  /* Overworld only. Enforced by the selector, not by discipline. */
+  [data-register='overworld'] .stamp {
+    font-family: var(--font-pixel);
+    font-size: 11px;
+    line-height: 1.1;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    -webkit-font-smoothing: none;
+    font-smooth: never;
+  }
+  [data-register='overworld'] .stamp-lg {
+    font-size: 22px;
+  }
+
+  /* Pills belong to the overworld. In the studio a badge is a 4px chip, so it
+     sits on the same grid as every other rectangle on the screen. */
+  [data-register='workbench'] [data-slot='badge'],
+  :root:not([data-register]) [data-slot='badge'] {
+    border-radius: var(--radius);
+  }
+
+  /* Lore should read like lore, not like a form field. */
+  .prose-node {
+    @apply font-serif;
+    font-size: 15.5px;
+    line-height: 1.7;
+    max-width: 68ch;
+  }
+
+  /* Markdown output. The body is plain markdown on disk, so what comes back is
+     bare elements with no classes to hang Tailwind on — they get styled here,
+     scoped to .prose-node so nothing leaks into the chrome. */
+  .prose-node > :first-child {
+    margin-top: 0;
+  }
+  .prose-node > :last-child {
+    margin-bottom: 0;
+  }
+  .prose-node p,
+  .prose-node ul,
+  .prose-node ol,
+  .prose-node blockquote,
+  .prose-node table {
+    margin: 0 0 0.9em;
+  }
+  .prose-node h1,
+  .prose-node h2,
+  .prose-node h3,
+  .prose-node h4 {
+    @apply font-display text-foreground;
+    margin: 1.6em 0 0.5em;
+  }
+  .prose-node h1 {
+    font-size: 20px;
+  }
+  .prose-node h2 {
+    font-size: 16px;
+  }
+  .prose-node h3,
+  .prose-node h4 {
+    font-size: 13.5px;
+  }
+  .prose-node ul,
+  .prose-node ol {
+    padding-left: 1.3em;
+  }
+  .prose-node li {
+    margin: 0.2em 0;
+  }
+  .prose-node blockquote {
+    @apply border-l-2 border-border text-muted-foreground;
+    padding-left: 0.9em;
+  }
+  .prose-node hr {
+    @apply border-border;
+    margin: 1.6em 0;
+  }
+  .prose-node code {
+    @apply bg-muted font-mono text-foreground;
+    border-radius: 3px;
+    padding: 0.1em 0.35em;
+    font-size: 0.82em;
+  }
+  .prose-node pre {
+    @apply bg-muted border border-border;
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    overflow-x: auto;
+  }
+  .prose-node pre code {
+    background: none;
+    padding: 0;
+    font-size: 12.5px;
+  }
+  .prose-node th,
+  .prose-node td {
+    @apply border border-border;
+    padding: 4px 8px;
+    text-align: left;
+  }
+  .prose-node th {
+    @apply bg-muted text-muted-foreground;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  /*
+    THE REFERENCE CHIP — one address space, one chip.
+
+    It is a CSS component rather than a React one because the markdown renderer
+    emits HTML strings synchronously and cannot mount components. The React
+    <RefChip> wears the same classes, so a ref inside prose and a ref in a
+    sidebar are the same object to the eye as well as to the resolver.
+  */
+  .ref-chip {
+    @apply border-border bg-muted text-foreground inline-flex items-center gap-1 align-baseline;
+    border-width: 1px;
+    border-radius: 3px;
+    padding: 0 5px;
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    line-height: 19px;
+    text-decoration: none;
+    max-width: 100%;
+  }
+  a.ref-chip:hover {
+    @apply border-border-strong bg-secondary;
+    text-decoration: none;
+  }
+  .ref-chip > .glyph {
+    @apply text-subtle-foreground;
+    font-size: 11px;
+  }
+  .ref-chip > .text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A ref that does not resolve is a red link: the page someone meant to write.
+     Hiding it is how a world model quietly stops matching the world. */
+  .ref-chip[data-state='broken'] {
+    border-color: color-mix(in oklab, var(--destructive) 45%, transparent);
+    color: var(--destructive);
+    background: color-mix(in oklab, var(--destructive) 10%, transparent);
+  }
+  .ref-chip[data-state='broken'] > .glyph {
+    color: inherit;
+  }
+  .ref-chip[data-state='loading'] {
+    @apply text-subtle-foreground;
+  }
+  .ref-chip[data-state='tombstoned'] > .text {
+    text-decoration: line-through;
+    opacity: 0.65;
+  }
+
+  /*
+    THE TYPEAHEAD MENU — the editor's `[[` menu and the ref picker's.
+
+    Not a Radix popover: both are anchored to a caret inside a textarea or to a
+    bare input, and both stay open across keystrokes that Radix would treat as
+    dismissals. They are the same object to the user, so they are one class.
+  */
+  .pop-menu {
+    @apply bg-popover border-border absolute z-40 flex max-h-[240px] w-[320px] flex-col overflow-y-auto rounded-md border p-1 shadow-lg;
+  }
+  .pop-item {
+    @apply flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px];
+  }
+  .pop-item[data-active] {
+    @apply bg-accent;
+  }
+  .pop-item > .glyph {
+    @apply text-muted-foreground w-4 shrink-0 text-center;
+  }
+  .pop-item > .label {
+    @apply flex-1 truncate;
+  }
+  .pop-item > .meta {
+    @apply text-subtle-foreground shrink-0 font-mono text-[11px];
+  }
+
+  /* An embedded asset in prose. Art on the mat, with the 24px gutter, exactly
+     as it appears in the studio. */
+  .ref-embed {
+    margin: 1.2em 0;
+    max-width: 460px;
+  }
+  .ref-embed img {
+    background: var(--art-mat);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .ref-embed figcaption {
+    @apply text-muted-foreground font-sans;
+    font-size: 12px;
+    margin-top: 6px;
+  }
+
+  /*
+    THE ART MAT — the achromatic constraint earning its keep.
+    Thumbnails, contact sheets and three.js viewports sit here, never on the
+    page background, and never with a coloured overlay, glow or shadow.
+  */
+  .art-mat {
+    background: var(--art-mat);
+    border: 1px solid var(--border);
+    border-radius: 4px; /* radius on an image never exceeds 4px */
+    overflow: hidden;
+  }
+  /* Selection is offset OUTSIDE the frame so it never touches the pixels. */
+  .art-mat[data-selected='true'] {
+    outline: 2px solid var(--gold);
+    outline-offset: 4px;
+  }
+  /* The minimum gutter between art and anything else. */
+  .art-gutter {
+    gap: 24px;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    display: inline-block;
+    flex: none;
+  }
+}
 
 /*
-  A HAT IS A MODE, A SURFACE IS A PLACE.
-
-  They used to be two nav lists with the same active treatment, so the rail
-  could show "producer" lit next to "Wiki" lit while producer routes to the
-  board — two "you are here" markers disagreeing in a 216px column. Modes now
-  read as a filled row; places keep the gold rule on the left edge.
+  MOTION — three animations, one job each. Nothing else moves.
+  Reduced motion removes decoration, never information: the working dot stops
+  animating but stays cyan, so "an agent is running" is still legible.
 */
-.hat {
-  display: grid;
-  grid-template-columns: 20px 1fr auto;
-  gap: 8px;
-  align-items: center;
-  width: 100%;
-  height: auto;
-  text-align: left;
-  padding: 6px 14px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted-foreground);
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
-.hat:hover { background: var(--muted); color: var(--foreground); }
-.hat[aria-pressed='true'] { background: var(--muted); color: var(--foreground); }
-.hat[aria-pressed='true'] .hat-glyph { color: var(--primary); }
-.hat-glyph { font-size: 15px; text-align: center; }
-.hat-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
-.dot.idle { background: var(--border-strong); }
-.dot.pass { background: var(--pass); }
-.dot.fail { background: var(--fail); }
-.dot.working { background: var(--working); }
-.dot.blocked, .dot.review { background: var(--blocked); }
-
-/* ---- main ---- */
-.main { display: flex; flex-direction: column; min-width: 0; }
-.topbar {
-  display: flex; align-items: center; gap: 12px;
-  padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--card);
-  min-height: 45px;
-}
-.topbar .spacer { flex: 1; }
-.badge {
-  font-family: var(--mono); font-size: 11px; color: var(--muted-foreground);
-  border: 1px solid var(--border); border-radius: var(--radius); padding: 2px 7px;
-}
-.content { flex: 1; overflow: auto; padding: 16px 20px 40px; min-width: 0; }
-
-.panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
-.stack { display: flex; flex-direction: column; gap: 12px; }
-.row { display: flex; gap: 10px; align-items: center; }
-.grid2 { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
-.grid3 { display: grid; grid-template-columns: 230px minmax(0,1fr) 280px; gap: 16px; align-items: start; }
-
-h1 { font-family: var(--display); font-size: 22px; line-height: 1.2; letter-spacing: -0.01em; margin: 0 0 4px; font-weight: 600; }
-h2 { font-family: var(--display); font-size: 16px; line-height: 1.3; margin: 0 0 8px; font-weight: 600; }
-h3 { font-size: 13px; line-height: 1.4; margin: 0 0 6px; font-weight: 600; }
-
-.list { display: flex; flex-direction: column; }
-.list-item {
-  display: flex; gap: 9px; align-items: baseline;
-  height: auto; padding: 6px 9px; border: 0; border-radius: 0;
-  border-left: 2px solid transparent;
-  background: transparent; text-align: left; color: var(--muted-foreground); width: 100%;
-}
-.list-item:hover { background: var(--muted); color: var(--foreground); }
-.list-item.active { background: var(--muted); color: var(--foreground); border-left-color: var(--primary); }
-
-.empty { border: 1px dashed var(--border-strong); border-radius: var(--radius); padding: 22px; }
-.empty h3 { color: var(--foreground); }
-.empty code {
-  font-family: var(--mono); font-size: 12.5px; color: var(--primary);
-  background: var(--background); padding: 1px 5px; border: 1px solid var(--border);
+@keyframes working-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
-.prose { font-family: var(--prose); font-size: 15.5px; line-height: 1.7; max-width: 68ch; }
-.prose .wikilink { color: var(--primary); border-bottom: 1px solid var(--border-strong); cursor: pointer; }
-.prose .wikilink.broken { color: var(--fail); border-bottom-style: dashed; }
-
-.field { display: flex; flex-direction: column; gap: 4px; }
-.field label {
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
-  text-transform: uppercase; color: var(--subtle-foreground);
+.arrive {
+  animation: arrive 140ms ease-out;
 }
-.field input, .field textarea, .field select { width: 100%; }
-
-/* ---- art ---- */
-/*
-  Art always hangs on the mat, never on the chrome, with a 24px gutter and no
-  saturated fill within 120px. Selection is a gold outline OUTSIDE the frame so
-  it never touches the user's pixels.
-*/
-.art-mat {
-  background: var(--art-mat);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 24px;
+.status-dot[data-status='working'] {
+  animation: working-pulse 1.6s ease-in-out infinite;
 }
-.art-thumb { border-radius: 4px; display: block; max-width: 100%; }
-.art-thumb.selected { outline: 2px solid var(--primary); outline-offset: 4px; }
-
-/* ---- board ---- */
-.board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding-bottom: 12px; }
-.column { flex: 0 0 262px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
-.column-head {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 11px; border-bottom: 1px solid var(--border);
-}
-.column-body { padding: 8px; display: flex; flex-direction: column; gap: 8px; min-height: 70px; }
-.column.drop-target { border-color: var(--primary); }
-
-.card {
-  background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 8px 10px; cursor: grab;
-}
-.card:hover { border-color: var(--border-strong); }
-.card-title { font-size: 13px; margin-bottom: 6px; }
-.card-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.tag {
-  font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--subtle-foreground); border: 1px solid var(--border); border-radius: var(--radius); padding: 1px 5px;
-}
-.tag.claimed { color: var(--working); border-color: var(--working); }
-.budget { height: 2px; background: var(--muted); margin-top: 7px; border-radius: 1px; }
-.budget > i { display: block; height: 100%; background: var(--border-strong); border-radius: 1px; }
-.budget > i.over { background: var(--fail); }
-
-/* ---- crew strip ---- */
-.crew { display: flex; gap: 0; border-top: 1px solid var(--border); background: var(--card); overflow-x: auto; }
-.crew-item {
-  display: flex; gap: 8px; align-items: center; padding: 8px 14px; height: auto;
-  border-right: 1px solid var(--border); white-space: nowrap; background: transparent;
-  border-top: 0; border-bottom: 0; border-left: 0; border-radius: 0; color: var(--muted-foreground);
-}
-.crew-item:hover { background: var(--muted); color: var(--foreground); }
-
-.toast {
-  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
-  background: var(--card); border: 1px solid var(--border-strong); border-radius: var(--radius);
-  padding: 9px 14px; z-index: 40; max-width: 620px;
-}
-.toast.error { border-color: var(--fail); }
-
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 6px 9px; border-bottom: 1px solid var(--border); }
-th {
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
-  text-transform: uppercase; color: var(--subtle-foreground); font-weight: 500;
-}
-
-/* ---- adoption ladder ---- */
-/*
-  L0..L8 is ORDINAL, so adoption is one continuous climb rather than an
-  adopted-list and a not-adopted-list. The governed marker is --pass, NOT gold:
-  "governed" is the machine telling you something, which makes it a status, and
-  status is never the accent.
-
-  Debt is PRICED, NEVER SCORED. No ratio, no percentage, no progress bar. A
-  percentage implies a target of 100% and turns every declined layer into a red
-  mark; the whole premise is that you may take or leave any layer. A price is a
-  fact you can weigh. A score is a judgement you did not ask for.
-*/
-.ladder { position: relative; padding-left: 14px; }
-.ladder::before {
-  /* --border-strong, not --border: this hairline is what makes nine rows read as
-     ONE climb rather than nine unrelated rows, so it has to survive being looked
-     at on a dark surface. */
-  content: ''; position: absolute; left: 3px; top: 10px; bottom: 10px;
-  width: 1px; background: var(--border-strong);
-}
-.rung {
-  display: grid;
-  grid-template-columns: 14px 96px minmax(0, 1fr) 120px 118px;
-  gap: 12px; align-items: center;
-  padding: 8px 8px 8px 0; margin-left: -14px;
-  border-bottom: 1px solid var(--border);
-}
-.rung:last-child { border-bottom: 0; }
-.tick {
-  width: 7px; height: 7px; border-radius: 50%;
-  background: var(--border-strong); box-shadow: 0 0 0 3px var(--background);
-}
-.tick.governed { background: var(--pass); }
-.rung-layer { font-family: var(--mono); font-size: 12.5px; color: var(--muted-foreground); }
-.rung.governed .rung-layer { color: var(--foreground); }
-.rung-what { color: var(--muted-foreground); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
-.rung.governed .rung-what { color: var(--foreground); }
-.rung-amt { font-family: var(--mono); font-size: 12.5px; text-align: right; white-space: nowrap; }
-.rung-amt.price { font-size: 15px; color: var(--foreground); }
-.rung-amt.clean { color: var(--pass); }
-.rung-state {
-  font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em;
-  text-transform: uppercase; text-align: right; color: var(--subtle-foreground);
-  white-space: nowrap;
-}
-.rung-state.governed { color: var(--pass); }
-.rung.soon .rung-layer, .rung.soon .rung-what, .rung.soon .rung-amt { color: var(--subtle-foreground); }
-
-/* Motion is three things with one job each. Nothing else moves. */
-@keyframes arrive { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-.arrive { animation: arrive 140ms ease-out; }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-.dot.working { animation: pulse 1.6s ease-in-out infinite; }
-* { transition: color 120ms, background-color 120ms, border-color 120ms; }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Reduced motion removes decoration, never information: the working dot stops
-     animating but stays cyan, so "this agent is running" is still legible. */
-  .arrive, .dot.working { animation: none; }
-  * { transition: none; }
+  .arrive,
+  .status-dot[data-status='working'] {
+    animation: none;
+  }
 }

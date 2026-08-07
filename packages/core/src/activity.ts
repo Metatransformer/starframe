@@ -3,7 +3,7 @@ import type { Ctx } from './context.js'
 
 export interface ActivityInput {
   actor: string
-  hatKey: string | null
+  roleKey: string | null
   action: string
   target?: string | null
   cardId?: string | null
@@ -21,7 +21,7 @@ export async function logActivity(
       id: newId('act'),
       projectId,
       actor: input.actor,
-      hatKey: input.hatKey,
+      roleKey: input.roleKey,
       action: input.action,
       target: input.target ?? null,
       cardId: input.cardId ?? null,

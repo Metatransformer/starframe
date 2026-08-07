@@ -6,21 +6,21 @@ import { Activity } from './entities/Activity.js'
 import { Asset } from './entities/Asset.js'
 import { BoardColumn } from './entities/BoardColumn.js'
 import { Card } from './entities/Card.js'
-import { Edge } from './entities/Edge.js'
-import { GraphNode } from './entities/GraphNode.js'
-import { Hat } from './entities/Hat.js'
-import { Kind } from './entities/Kind.js'
-import { Predicate } from './entities/Predicate.js'
+import { GameObject } from './entities/GameObject.js'
+import { Link } from './entities/Link.js'
+import { ObjectType } from './entities/ObjectType.js'
 import { Project } from './entities/Project.js'
 import { Prompt } from './entities/Prompt.js'
+import { Relation } from './entities/Relation.js'
+import { Role } from './entities/Role.js'
 
 export const entities = [
   Project,
-  Kind,
-  Predicate,
-  GraphNode,
-  Edge,
-  Hat,
+  ObjectType,
+  Relation,
+  GameObject,
+  Link,
+  Role,
   BoardColumn,
   Card,
   Prompt,
@@ -56,6 +56,13 @@ export function storeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): StoreC
   return { driver: 'sqlite', file }
 }
 
+/** Where uploaded and generated art lives. Sibling of the database, same logic. */
+export function assetRootFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return env.STARFRAME_ASSETS
+    ? resolve(env.STARFRAME_ASSETS)
+    : join(homedir(), '.starframe', 'assets')
+}
+
 export function createDataSource(config: StoreConfig): DataSource {
   const shared = {
     entities,
@@ -74,6 +81,21 @@ export function createDataSource(config: StoreConfig): DataSource {
     type: 'better-sqlite3',
     database: config.file,
     ...shared,
+    // Three processes share this file — the studio's server, the CLI, and an
+    // MCP server spawned per agent. The default rollback journal takes an
+    // EXCLUSIVE lock for the whole of every write, so a studio save landing
+    // while an agent writes fails outright with SQLITE_BUSY. WAL lets readers
+    // run through a writer; busy_timeout makes two writers queue for five
+    // seconds instead of one of them losing immediately.
+    prepareDatabase: (db) => {
+      db.pragma('journal_mode = WAL')
+      db.pragma('busy_timeout = 5000')
+      // WAL's default (FULL) fsyncs on every commit. NORMAL is the documented
+      // pairing: durable against process crash, which is the failure we care
+      // about, and an order of magnitude faster on a graph written per keystroke.
+      db.pragma('synchronous = NORMAL')
+      db.pragma('foreign_keys = ON')
+    },
   })
 }
 

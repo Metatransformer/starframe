@@ -4,14 +4,16 @@ import { Column, Entity, Index, PrimaryColumn } from 'typeorm'
 export type Trust = 'authored' | 'generated' | 'imported' | 'community'
 
 /**
- * A node. The universal primitive: an id, a kind, fields, and prose.
+ * An object. The universal primitive: a ref, a type, fields, and prose.
  *
- * Named GraphNode rather than Node because `Node` is a DOM global and a TS
- * maximalist should not have to disambiguate that at every call site.
+ * Named GameObject rather than Object because `Object` is a JavaScript global
+ * and nobody should have to disambiguate that at every call site — the same
+ * reason this was once called GraphNode. It is an OBJECT everywhere a person or
+ * an agent reads: in the UI, in the routes, in the reference grammar.
  */
-@Entity({ name: 'nodes' })
+@Entity({ name: 'objects' })
 @Index(['projectId', 'ref'], { unique: true })
-export class GraphNode {
+export class GameObject {
   @PrimaryColumn({ type: 'text' })
   id!: string
 
@@ -25,7 +27,7 @@ export class GraphNode {
 
   @Index()
   @Column({ type: 'text' })
-  kindKey!: string
+  typeKey!: string
 
   @Column({ type: 'text' })
   title!: string
@@ -34,13 +36,29 @@ export class GraphNode {
   @Column({ type: 'text', default: '' })
   body!: string
 
-  /** Values for the kind's declared fields. */
+  /** Values for the type's declared fields. */
   @Column({ type: 'simple-json' })
   fields!: Record<string, unknown>
 
   /** Old refs that must keep resolving after a rename. A link never breaks. */
   @Column({ type: 'simple-json' })
   aliases!: string[]
+
+  /**
+   * Title, body and every field value, lowercased and flattened, written in the
+   * same save as the body it derives from.
+   *
+   * A denormalized column rather than SQLite FTS5 because the identical query
+   * has to run on Postgres. An index that exists on only one of the two drivers
+   * would quietly make cloud and local behave differently, and "search works on
+   * my laptop" is the worst possible bug in a store abstraction.
+   */
+  @Column({ type: 'text', default: '' })
+  searchText!: string
+
+  /** The asset shown as this object's picture. Null means "the first one". */
+  @Column({ type: 'text', nullable: true })
+  coverAssetId!: string | null
 
   @Column({ type: 'text', default: 'authored' })
   trust!: Trust

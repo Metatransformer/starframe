@@ -8,15 +8,15 @@ export interface CardGate {
 }
 
 /**
- * A card. The unit of work that hats meet on.
+ * A card. The unit of work that roles meet on.
  *
  * Cards carry the four things that make the gauntlet loop controlled rather
  * than open-ended: a reference bar that is real nodes, a declared termination
- * gate, a budget cap, and a named hat.
+ * gate, a budget cap, and a named role.
  */
 @Entity({ name: 'cards' })
 @Index(['projectId', 'columnKey'])
-@Index(['projectId', 'hatKey'])
+@Index(['projectId', 'roleKey'])
 export class Card {
   @PrimaryColumn({ type: 'text' })
   id!: string
@@ -35,9 +35,9 @@ export class Card {
   @Column({ type: 'text', default: '' })
   body!: string
 
-  /** Which hat is allowed to do this work. */
+  /** Which role is allowed to do this work. */
   @Column({ type: 'text' })
-  hatKey!: string
+  roleKey!: string
 
   @Column({ type: 'text' })
   columnKey!: string
@@ -45,7 +45,7 @@ export class Card {
   @Column({ type: 'real', default: 0 })
   position!: number
 
-  /** Node refs that define "done looks like this". The reference bar. */
+  /** Refs that define "done looks like this". The reference bar — any ref, so a card may cite an object, an asset or another card. */
   @Column({ type: 'simple-json' })
   refs!: string[]
 
@@ -62,7 +62,7 @@ export class Card {
   @Column({ type: 'simple-json' })
   blockedBy!: string[]
 
-  /** Set while a hat holds the claim lock. Atomic, fail-closed. */
+  /** Set while a role holds the claim lock. Atomic, fail-closed. */
   @Column({ type: 'text', nullable: true })
   claimedBy!: string | null
 
