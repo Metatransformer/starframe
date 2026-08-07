@@ -3,13 +3,16 @@ import { Column, Entity, Index, PrimaryColumn } from 'typeorm'
 export type Cardinality = 'one-to-one' | 'many-to-one' | 'one-to-many' | 'many-to-many'
 
 /**
- * The declared edge vocabulary. This is what makes the graph relational rather
- * than a pile of triples: an edge whose predicate is undeclared is an error,
- * not a shrug.
+ * The declared link vocabulary. This is what makes the graph relational rather
+ * than a pile of triples: a link whose relation is undeclared is an error, not
+ * a shrug.
+ *
+ * Called Relation rather than Predicate because "predicate" is RDF jargon that
+ * costs every reader a translation step and buys nothing back.
  */
-@Entity({ name: 'predicates' })
+@Entity({ name: 'relations' })
 @Index(['projectId', 'key'], { unique: true })
-export class Predicate {
+export class Relation {
   @PrimaryColumn({ type: 'text' })
   id!: string
 
@@ -28,13 +31,13 @@ export class Predicate {
   @Column({ type: 'text' })
   inverseLabel!: string
 
-  /** Which kinds may be the subject. Empty means any. */
+  /** Which types may be on the `from` side. Empty means any. */
   @Column({ type: 'simple-json' })
-  domain!: string[]
+  fromTypes!: string[]
 
-  /** Which kinds may be the object. Empty means any. */
+  /** Which types may be on the `to` side. Empty means any. */
   @Column({ type: 'simple-json' })
-  range!: string[]
+  toTypes!: string[]
 
   @Column({ type: 'text', default: 'many-to-many' })
   cardinality!: Cardinality

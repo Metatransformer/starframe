@@ -1,6 +1,7 @@
 import { newId, nowIso, type Project } from '@gamestack/db'
 import { badRequest, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
+import { brokenLinks } from './objects.js'
 import { getTemplate, seedProject } from './templates.js'
 import { SYSTEM_ACTOR, type Actor } from './scope.js'
 
@@ -42,7 +43,7 @@ export async function createProject(
   await seedProject(ctx, project.id, template)
   await logActivity(ctx, project.id, {
     actor: actor.id,
-    hatKey: null,
+    roleKey: null,
     action: 'project.create',
     target: project.id,
     detail: { name, template: template.key, modules: project.modules },
@@ -67,7 +68,7 @@ export async function setModules(
   const saved = await ctx.projects.save(project)
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: null,
+    roleKey: null,
     action: 'project.modules',
     target: projectId,
     detail: { before, after: modules },
@@ -77,17 +78,19 @@ export async function setModules(
 
 export async function deleteProject(ctx: Ctx, projectId: string): Promise<void> {
   await ctx.ds.transaction(async (m) => {
+    // Order matters only for readability here; nothing declares a real FK,
+    // because a project delete that half-fails is worse than an orphan row.
     for (const table of [
       'activity',
       'assets',
       'prompts',
       'cards',
       'board_columns',
-      'hats',
-      'edges',
-      'nodes',
-      'predicates',
-      'kinds',
+      'roles',
+      'links',
+      'objects',
+      'relations',
+      'types',
     ]) {
       await m.query(`DELETE FROM ${table} WHERE "projectId" = $1`.replace('$1', '?'), [projectId])
     }
@@ -97,23 +100,24 @@ export async function deleteProject(ctx: Ctx, projectId: string): Promise<void> 
 
 /** One screen that answers "is this project healthy". */
 export async function projectStats(ctx: Ctx, projectId: string) {
-  const [nodes, edges, cards, prompts, kinds, hats] = await Promise.all([
-    ctx.nodes.countBy({ projectId, tombstoned: 0 }),
-    ctx.edges.countBy({ projectId }),
+  const [objects, links, cards, prompts, types, roles, assets] = await Promise.all([
+    ctx.objects.countBy({ projectId, tombstoned: 0 }),
+    ctx.links.countBy({ projectId }),
     ctx.cards.countBy({ projectId }),
     ctx.prompts.countBy({ projectId }),
-    ctx.kinds.countBy({ projectId }),
-    ctx.hats.countBy({ projectId }),
+    ctx.types.countBy({ projectId }),
+    ctx.roles.countBy({ projectId }),
+    ctx.assets.countBy({ projectId }),
   ])
 
   // A link pointing at nothing is the most common way a generated graph rots,
   // so it is on the front page rather than in a report nobody runs.
-  const allEdges = await ctx.edges.findBy({ projectId })
-  const known = new Set((await ctx.nodes.findBy({ projectId })).map((n) => n.ref))
-  const broken = allEdges.filter((e) => !known.has(e.object)).length
+  const broken = (await brokenLinks(ctx, projectId)).length
 
-  const spend = await ctx.hats.find({ where: { projectId } })
-  const spentToday = spend.reduce((sum, h) => sum + h.spentToday, 0)
+  const spentToday = (await ctx.roles.find({ where: { projectId } })).reduce(
+    (sum, r) => sum + r.spentToday,
+    0,
+  )
 
-  return { nodes, edges, cards, prompts, kinds, hats, brokenLinks: broken, spentToday }
+  return { objects, links, cards, prompts, types, roles, assets, brokenLinks: broken, spentToday }
 }

@@ -2,42 +2,62 @@ import {
   GameStackError,
   SCHEMA_VERSION,
   TEMPLATES,
-  addEdge,
+  TRAITS,
+  addLink,
+  assignRole,
+  brokenLinks,
   claimCard,
+  createAsset,
   createCard,
-  createNode,
+  createObject,
   createPrompt,
   createProject,
+  createRelation,
+  createType,
   crew,
+  deleteAsset,
   deleteCard,
-  deleteNode,
+  deleteObject,
   deletePrompt,
   deleteProject,
+  deleteType,
+  getAsset,
   getProject,
+  listAssets,
   listCards,
   listColumns,
-  listHats,
-  listKinds,
-  listNodes,
+  listObjects,
   listProjects,
   listPrompts,
+  listRelations,
+  listRoles,
   moveCard,
   nextCard,
-  nodeContext,
+  objectsByType,
   projectStats,
+  readAssetBytes,
   recentActivity,
   recomposeForStyle,
+  refContext,
   releaseCard,
-  removeEdge,
+  removeLink,
+  renameType,
+  resolveRefs,
+  search,
+  setCover,
   setModules,
-  takeHat,
+  styleSources,
+  takeRole,
+  typesWithUsage,
+  updateAsset,
   updateCard,
-  updateHat,
-  updateNode,
+  updateObject,
   updatePrompt,
-  assignHat,
+  updateRole,
+  updateType,
   type Actor,
   type Ctx,
+  type RefEntity,
 } from '@gamestack/core'
 import cors from 'cors'
 import express, { type NextFunction, type Request, type Response } from 'express'
@@ -45,23 +65,31 @@ import express, { type NextFunction, type Request, type Response } from 'express
 /**
  * Who is acting, taken from headers.
  *
- * The studio sends `human:<name>`; an agent sends `agent:<hat>` plus the hat and
- * card it is working under. Everything downstream enforces scope from this, so
- * there is deliberately no way to call a mutation without one.
+ * The studio sends `human:<name>`; an agent sends `agent:<role>` plus the role
+ * and card it is working under. Everything downstream enforces scope from this,
+ * so there is deliberately no way to call a mutation without one.
  */
 function actorFrom(req: Request): Actor {
   const id = String(req.header('x-gamestack-actor') ?? 'human:local')
-  const hat = req.header('x-gamestack-hat')
+  const role = req.header('x-gamestack-role')
   const card = req.header('x-gamestack-card')
-  return { id, hatKey: hat ? String(hat) : null, cardId: card ? String(card) : null }
+  return { id, roleKey: role ? String(role) : null, cardId: card ? String(card) : null }
 }
 
 const str = (v: unknown): string | undefined =>
   typeof v === 'string' && v.length > 0 ? v : undefined
 
+const list = (v: unknown): string[] | undefined =>
+  typeof v === 'string' && v.length > 0 ? v.split(',').filter(Boolean) : undefined
+
 export function createApp(ctx: Ctx): express.Express {
   const app = express()
   app.use(cors())
+
+  // Image bytes arrive as a raw body rather than multipart. A browser can post
+  // a File directly, an agent can post a Buffer, and neither the server nor the
+  // client needs a form-encoding library to do it.
+  app.use('/api/projects/:pid/assets', express.raw({ type: 'image/*', limit: '13mb' }))
   app.use(express.json({ limit: '8mb' }))
 
   const r = express.Router()
@@ -76,11 +104,16 @@ export function createApp(ctx: Ctx): express.Express {
         key: t.key,
         label: t.label,
         description: t.description,
-        kinds: t.kinds.length,
-        hats: t.hats.map((h) => h.key),
+        types: t.types.length,
+        roles: t.roles.map((role) => role.key),
         modules: t.modules,
       })),
     )
+  })
+
+  /** The trait vocabulary, so the schema editor can explain each one. */
+  r.get('/traits', (_req, res) => {
+    res.json(TRAITS)
   })
 
   // ---- projects -----------------------------------------------------------
@@ -114,39 +147,85 @@ export function createApp(ctx: Ctx): express.Express {
     res.json(await setModules(ctx, req.params.pid, actorFrom(req), req.body?.modules ?? []))
   })
 
-  // ---- graph --------------------------------------------------------------
-  r.get('/projects/:pid/kinds', async (req, res) => {
-    res.json(await listKinds(ctx, req.params.pid))
+  // ---- types (the schema) -------------------------------------------------
+  r.get('/projects/:pid/types', async (req, res) => {
+    res.json(await typesWithUsage(ctx, req.params.pid))
   })
 
-  r.get('/projects/:pid/nodes', async (req, res) => {
+  r.post('/projects/:pid/types', async (req, res) => {
+    res.status(201).json(await createType(ctx, req.params.pid, actorFrom(req), req.body ?? {}))
+  })
+
+  r.patch('/projects/:pid/types/:key', async (req, res) => {
+    res.json(await updateType(ctx, req.params.pid, actorFrom(req), req.params.key, req.body ?? {}))
+  })
+
+  /** Renaming rewrites every ref that pointed at the old key, in one transaction. */
+  r.post('/projects/:pid/types/:key/rename', async (req, res) => {
     res.json(
-      await listNodes(ctx, req.params.pid, {
-        kindKey: str(req.query.kind),
+      await renameType(
+        ctx,
+        req.params.pid,
+        actorFrom(req),
+        req.params.key,
+        String(req.body?.key ?? ''),
+      ),
+    )
+  })
+
+  r.delete('/projects/:pid/types/:key', async (req, res) => {
+    res.json(await deleteType(ctx, req.params.pid, actorFrom(req), req.params.key))
+  })
+
+  // ---- objects (the wiki) -------------------------------------------------
+  r.get('/projects/:pid/objects', async (req, res) => {
+    res.json(
+      await listObjects(ctx, req.params.pid, {
+        typeKey: str(req.query.type),
         q: str(req.query.q),
         limit: req.query.limit ? Number(req.query.limit) : undefined,
       }),
     )
   })
 
-  r.post('/projects/:pid/nodes', async (req, res) => {
-    const node = await createNode(ctx, req.params.pid, actorFrom(req), {
-      kindKey: String(req.body?.kindKey ?? ''),
+  /** The wiki nav in one call: types with their pages, grouped. */
+  r.get('/projects/:pid/tree', async (req, res) => {
+    const types = await typesWithUsage(ctx, req.params.pid)
+    const byType = await objectsByType(
+      ctx,
+      req.params.pid,
+      types.map((t) => t.key),
+    )
+    res.json(
+      types.map((type) => ({
+        ...type,
+        objects: (byType.get(type.key) ?? []).map((o) => ({
+          ref: o.ref,
+          title: o.title,
+          coverAssetId: o.coverAssetId,
+        })),
+      })),
+    )
+  })
+
+  r.post('/projects/:pid/objects', async (req, res) => {
+    const object = await createObject(ctx, req.params.pid, actorFrom(req), {
+      typeKey: String(req.body?.typeKey ?? ''),
       title: String(req.body?.title ?? ''),
       body: str(req.body?.body),
       fields: req.body?.fields ?? {},
     })
-    res.status(201).json(node)
+    res.status(201).json(object)
   })
 
   // Refs contain `:` and `/`, so they travel as a query param rather than a
   // path segment. Encoding them into the path works until a proxy normalizes it.
-  r.get('/projects/:pid/node', async (req, res) => {
-    res.json(await nodeContext(ctx, req.params.pid, String(req.query.ref)))
+  r.get('/projects/:pid/object', async (req, res) => {
+    res.json(await refContext(ctx, req.params.pid, String(req.query.ref)))
   })
 
-  r.patch('/projects/:pid/node', async (req, res) => {
-    const node = await updateNode(
+  r.patch('/projects/:pid/object', async (req, res) => {
+    const object = await updateObject(
       ctx,
       req.params.pid,
       actorFrom(req),
@@ -155,15 +234,16 @@ export function createApp(ctx: Ctx): express.Express {
         title: str(req.body?.title),
         body: typeof req.body?.body === 'string' ? req.body.body : undefined,
         fields: req.body?.fields,
+        coverAssetId: req.body?.coverAssetId,
       },
       req.body?.expectRevision,
     )
-    res.json(node)
+    res.json(object)
   })
 
-  r.delete('/projects/:pid/node', async (req, res) => {
+  r.delete('/projects/:pid/object', async (req, res) => {
     res.json(
-      await deleteNode(
+      await deleteObject(
         ctx,
         req.params.pid,
         actorFrom(req),
@@ -173,57 +253,82 @@ export function createApp(ctx: Ctx): express.Express {
     )
   })
 
-  r.get('/projects/:pid/predicates', async (req, res) => {
-    res.json(await ctx.predicates.find({ where: { projectId: req.params.pid } }))
+  // ---- the address space --------------------------------------------------
+  /** Resolve refs to titles, glyphs and thumbs. What every chip and preview calls. */
+  r.post('/projects/:pid/refs/resolve', async (req, res) => {
+    const refs = Array.isArray(req.body?.refs) ? req.body.refs.map(String) : []
+    res.json(await resolveRefs(ctx, req.params.pid, refs))
   })
 
-  r.post('/projects/:pid/edges', async (req, res) => {
+  r.get('/projects/:pid/search', async (req, res) => {
+    res.json(
+      await search(ctx, req.params.pid, String(req.query.q ?? ''), {
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+        entities: list(req.query.entities) as RefEntity[] | undefined,
+        typeKeys: list(req.query.types),
+      }),
+    )
+  })
+
+  r.get('/projects/:pid/relations', async (req, res) => {
+    res.json(await listRelations(ctx, req.params.pid))
+  })
+
+  r.post('/projects/:pid/relations', async (req, res) => {
+    res.status(201).json(await createRelation(ctx, req.params.pid, actorFrom(req), req.body))
+  })
+
+  r.get('/projects/:pid/links/broken', async (req, res) => {
+    res.json(await brokenLinks(ctx, req.params.pid))
+  })
+
+  r.post('/projects/:pid/links', async (req, res) => {
     res.status(201).json(
-      await addEdge(ctx, req.params.pid, actorFrom(req), {
-        subject: String(req.body?.subject ?? ''),
-        predicate: String(req.body?.predicate ?? ''),
-        object: String(req.body?.object ?? ''),
+      await addLink(ctx, req.params.pid, actorFrom(req), {
+        from: String(req.body?.from ?? ''),
+        relation: String(req.body?.relation ?? ''),
+        to: String(req.body?.to ?? ''),
         attrs: req.body?.attrs ?? {},
       }),
     )
   })
 
-  r.delete('/projects/:pid/edges/:id', async (req, res) => {
-    await removeEdge(ctx, req.params.pid, req.params.id)
+  r.delete('/projects/:pid/links/:id', async (req, res) => {
+    await removeLink(ctx, req.params.pid, req.params.id)
     res.status(204).end()
   })
 
-  // ---- hats ---------------------------------------------------------------
-  r.get('/projects/:pid/hats', async (req, res) => {
-    res.json(await listHats(ctx, req.params.pid))
+  // ---- roles --------------------------------------------------------------
+  r.get('/projects/:pid/roles', async (req, res) => {
+    res.json(await listRoles(ctx, req.params.pid))
   })
 
   r.get('/projects/:pid/crew', async (req, res) => {
     res.json(await crew(ctx, req.params.pid))
   })
 
-  r.patch('/projects/:pid/hats/:key', async (req, res) => {
-    res.json(await updateHat(ctx, req.params.pid, actorFrom(req), req.params.key, req.body ?? {}))
+  r.patch('/projects/:pid/roles/:key', async (req, res) => {
+    res.json(await updateRole(ctx, req.params.pid, actorFrom(req), req.params.key, req.body ?? {}))
   })
 
-  r.post('/projects/:pid/hats/:key/assign', async (req, res) => {
+  r.post('/projects/:pid/roles/:key/assign', async (req, res) => {
     res.json(
-      await assignHat(ctx, req.params.pid, actorFrom(req), req.params.key, {
+      await assignRole(ctx, req.params.pid, actorFrom(req), req.params.key, {
         type: req.body?.type ?? 'unassigned',
         ref: req.body?.ref ?? null,
       }),
     )
   })
 
-  r.post('/projects/:pid/hats/:key/take', async (req, res) => {
-    res.json(await takeHat(ctx, req.params.pid, actorFrom(req), req.params.key))
+  r.post('/projects/:pid/roles/:key/take', async (req, res) => {
+    res.json(await takeRole(ctx, req.params.pid, actorFrom(req), req.params.key))
   })
 
   // ---- board --------------------------------------------------------------
   r.get('/projects/:pid/board', async (req, res) => {
     const [columns, cards] = await Promise.all([
       listColumns(ctx, req.params.pid),
-      listCards(ctx, req.params.pid, { hatKey: str(req.query.hat) }),
+      listCards(ctx, req.params.pid, { roleKey: str(req.query.role) }),
     ])
     res.json({ columns, cards })
   })
@@ -233,7 +338,7 @@ export function createApp(ctx: Ctx): express.Express {
       await createCard(ctx, req.params.pid, actorFrom(req), {
         title: String(req.body?.title ?? ''),
         body: str(req.body?.body),
-        hatKey: String(req.body?.hatKey ?? ''),
+        roleKey: String(req.body?.roleKey ?? ''),
         columnKey: str(req.body?.columnKey),
         refs: req.body?.refs ?? [],
         budgetUsd: Number(req.body?.budgetUsd ?? 0),
@@ -274,12 +379,70 @@ export function createApp(ctx: Ctx): express.Express {
 
   /** The call an agent actually makes: "what is my next task". */
   r.get('/projects/:pid/board/next', async (req, res) => {
-    res.json(await nextCard(ctx, req.params.pid, String(req.query.hat ?? '')))
+    res.json(await nextCard(ctx, req.params.pid, String(req.query.role ?? '')))
   })
 
-  // ---- art studio ---------------------------------------------------------
+  // ---- art ----------------------------------------------------------------
+  r.get('/projects/:pid/assets', async (req, res) => {
+    res.json(
+      await listAssets(ctx, req.params.pid, {
+        objectRef: str(req.query.objectRef),
+        promptId: str(req.query.promptId),
+        unbound: req.query.unbound === '1',
+      }),
+    )
+  })
+
+  /**
+   * Upload. The body is the image itself; everything else rides in headers or
+   * the query string, because a raw body cannot also carry form fields.
+   */
+  r.post('/projects/:pid/assets', async (req, res) => {
+    const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
+    const asset = await createAsset(ctx, req.params.pid, actorFrom(req), {
+      title: String(req.query.title ?? 'Untitled'),
+      data,
+      mimeType: String(req.header('content-type') ?? '').split(';')[0]!.trim(),
+      objectRef: str(req.query.objectRef) ?? null,
+      promptId: str(req.query.promptId) ?? null,
+      caption: str(req.query.caption),
+      category: str(req.query.category) as never,
+    })
+    res.status(201).json(asset)
+  })
+
+  /**
+   * The bytes. `nosniff` plus an explicit type is what stops a file that
+   * somehow got past the upload allowlist from being interpreted as markup.
+   */
+  r.get('/projects/:pid/assets/:id/raw', async (req, res) => {
+    const asset = await getAsset(ctx, req.params.pid, req.params.id)
+    const bytes = await readAssetBytes(ctx, asset)
+    res.setHeader('content-type', asset.mimeType ?? 'application/octet-stream')
+    res.setHeader('x-content-type-options', 'nosniff')
+    res.setHeader('cache-control', 'private, max-age=31536000, immutable')
+    res.send(bytes)
+  })
+
+  r.patch('/projects/:pid/assets/:id', async (req, res) => {
+    res.json(await updateAsset(ctx, req.params.pid, actorFrom(req), req.params.id, req.body ?? {}))
+  })
+
+  r.post('/projects/:pid/assets/:id/cover', async (req, res) => {
+    res.json(await setCover(ctx, req.params.pid, actorFrom(req), req.params.id))
+  })
+
+  r.delete('/projects/:pid/assets/:id', async (req, res) => {
+    res.json(await deleteAsset(ctx, req.params.pid, actorFrom(req), req.params.id))
+  })
+
   r.get('/projects/:pid/prompts', async (req, res) => {
-    res.json(await listPrompts(ctx, req.params.pid, str(req.query.nodeRef)))
+    res.json(await listPrompts(ctx, req.params.pid, str(req.query.objectRef)))
+  })
+
+  /** Which pages may act as a style — by trait, never by a hardcoded type key. */
+  r.get('/projects/:pid/styles', async (req, res) => {
+    res.json(await styleSources(ctx, req.params.pid))
   })
 
   r.post('/projects/:pid/prompts', async (req, res) => {
@@ -312,6 +475,12 @@ export function createApp(ctx: Ctx): express.Express {
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof GameStackError) {
       res.status(err.status).json({ error: err.message, code: err.code, ...err.detail })
+      return
+    }
+    // Express's own body-size guard throws before any handler sees the request,
+    // so the cap has to be translated here or a big drop reads as a crash.
+    if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.too.large') {
+      res.status(413).json({ error: 'that image is too large', code: 'too_large' })
       return
     }
     const message = err instanceof Error ? err.message : 'unknown error'

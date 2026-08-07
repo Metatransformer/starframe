@@ -1,4 +1,4 @@
-import type { Hat, HatScope } from '@gamestack/db'
+import type { Role, RoleScope } from '@gamestack/db'
 import { forbidden, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 
@@ -9,11 +9,11 @@ import { logActivity } from './activity.js'
 export interface Actor {
   /** `human:nick` or `agent:art-director`. */
   id: string
-  hatKey: string | null
+  roleKey: string | null
   cardId: string | null
 }
 
-export const SYSTEM_ACTOR: Actor = { id: 'system', hatKey: null, cardId: null }
+export const SYSTEM_ACTOR: Actor = { id: 'system', roleKey: null, cardId: null }
 
 export function matchesPattern(patterns: string[], value: string): boolean {
   return patterns.some((p) => {
@@ -25,39 +25,42 @@ export function matchesPattern(patterns: string[], value: string): boolean {
 }
 
 /**
- * The enforcement point.
+ * THE enforcement point, and the ONLY thing that decides who may write what.
  *
- * This is deliberately in the write path rather than in a prompt. An agent
- * wearing the art-director hat is structurally incapable of editing
- * `system:combat` — not discouraged from it, not audited for it afterwards.
- * A denial is recorded, because a hat repeatedly hitting its ceiling is a
+ * A type does not name the roles that own it. Two places describing one
+ * permission is two places that can disagree, and the one the writer does not
+ * read is the one that will be wrong — which is exactly the bug the old
+ * `Kind.hat` field shipped: it read like a permission, enforced nothing, and
+ * would have made every newly created type unwritable.
+ *
+ * A denial is recorded, because a role repeatedly hitting its ceiling is a
  * signal that the scope is wrong, and you only see it if you log it.
  */
 export async function assertCanWrite(
   ctx: Ctx,
   projectId: string,
   actor: Actor,
-  kindKey: string,
+  typeKey: string,
 ): Promise<void> {
-  // A human acting outside any hat is the project owner at the console.
-  if (!actor.hatKey) return
+  // A human acting outside any role is the project owner at the console.
+  if (!actor.roleKey) return
 
-  const hat = await ctx.hats.findOneBy({ projectId, key: actor.hatKey })
-  if (!hat) throw forbidden(`unknown hat "${actor.hatKey}"`, { hat: actor.hatKey })
+  const role = await ctx.roles.findOneBy({ projectId, key: actor.roleKey })
+  if (!role) throw forbidden(`unknown role "${actor.roleKey}"`, { role: actor.roleKey })
 
-  if (!matchesPattern(hat.scope.write, kindKey)) {
+  if (!matchesPattern(role.scope.write, typeKey)) {
     await logActivity(ctx, projectId, {
       actor: actor.id,
-      hatKey: actor.hatKey,
+      roleKey: actor.roleKey,
       action: 'scope.denied',
-      target: kindKey,
+      target: typeKey,
       cardId: actor.cardId,
-      detail: { attempted: 'write', allowed: hat.scope.write },
+      detail: { attempted: 'write', allowed: role.scope.write },
     })
-    throw forbidden(`the ${hat.label} hat may not write ${kindKey}`, {
-      hat: hat.key,
-      kind: kindKey,
-      allowed: hat.scope.write,
+    throw forbidden(`the ${role.label} role may not write ${typeKey}`, {
+      role: role.key,
+      type: typeKey,
+      allowed: role.scope.write,
     })
   }
 }
@@ -68,19 +71,22 @@ export async function assertCanCall(
   actor: Actor,
   tool: string,
 ): Promise<void> {
-  if (!actor.hatKey) return
-  const hat = await ctx.hats.findOneBy({ projectId, key: actor.hatKey })
-  if (!hat) throw forbidden(`unknown hat "${actor.hatKey}"`)
-  if (!matchesPattern(hat.scope.call, tool)) {
+  if (!actor.roleKey) return
+  const role = await ctx.roles.findOneBy({ projectId, key: actor.roleKey })
+  if (!role) throw forbidden(`unknown role "${actor.roleKey}"`)
+  if (!matchesPattern(role.scope.call, tool)) {
     await logActivity(ctx, projectId, {
       actor: actor.id,
-      hatKey: actor.hatKey,
+      roleKey: actor.roleKey,
       action: 'scope.denied',
       target: tool,
       cardId: actor.cardId,
-      detail: { attempted: 'call', allowed: hat.scope.call },
+      detail: { attempted: 'call', allowed: role.scope.call },
     })
-    throw forbidden(`the ${hat.label} hat may not call ${tool}`, { tool, allowed: hat.scope.call })
+    throw forbidden(`the ${role.label} role may not call ${tool}`, {
+      tool,
+      allowed: role.scope.call,
+    })
   }
 }
 
@@ -93,15 +99,15 @@ export async function assertWithinBudget(
   projectId: string,
   actor: Actor,
   estimateUsd: number,
-): Promise<Hat | null> {
-  if (!actor.hatKey) return null
-  const hat = await ctx.hats.findOneBy({ projectId, key: actor.hatKey })
-  if (!hat) throw forbidden(`unknown hat "${actor.hatKey}"`)
+): Promise<Role | null> {
+  if (!actor.roleKey) return null
+  const role = await ctx.roles.findOneBy({ projectId, key: actor.roleKey })
+  if (!role) throw forbidden(`unknown role "${actor.roleKey}"`)
 
-  if (hat.spentToday + estimateUsd > hat.scope.spend.usdPerDay) {
-    throw forbidden(`the ${hat.label} hat has reached its daily budget`, {
-      spentToday: hat.spentToday,
-      cap: hat.scope.spend.usdPerDay,
+  if (role.spentToday + estimateUsd > role.scope.spend.usdPerDay) {
+    throw forbidden(`the ${role.label} role has reached its daily budget`, {
+      spentToday: role.spentToday,
+      cap: role.scope.spend.usdPerDay,
     })
   }
 
@@ -115,10 +121,10 @@ export async function assertWithinBudget(
     }
   }
 
-  return hat
+  return role
 }
 
-export const defaultScope = (write: string[], call: string[] = []): HatScope => ({
+export const defaultScope = (write: string[], call: string[] = []): RoleScope => ({
   read: ['*'],
   write,
   call,

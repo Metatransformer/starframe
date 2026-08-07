@@ -6,21 +6,21 @@ import { Activity } from './entities/Activity.js'
 import { Asset } from './entities/Asset.js'
 import { BoardColumn } from './entities/BoardColumn.js'
 import { Card } from './entities/Card.js'
-import { Edge } from './entities/Edge.js'
-import { GraphNode } from './entities/GraphNode.js'
-import { Hat } from './entities/Hat.js'
-import { Kind } from './entities/Kind.js'
-import { Predicate } from './entities/Predicate.js'
+import { GameObject } from './entities/GameObject.js'
+import { Link } from './entities/Link.js'
+import { ObjectType } from './entities/ObjectType.js'
 import { Project } from './entities/Project.js'
 import { Prompt } from './entities/Prompt.js'
+import { Relation } from './entities/Relation.js'
+import { Role } from './entities/Role.js'
 
 export const entities = [
   Project,
-  Kind,
-  Predicate,
-  GraphNode,
-  Edge,
-  Hat,
+  ObjectType,
+  Relation,
+  GameObject,
+  Link,
+  Role,
   BoardColumn,
   Card,
   Prompt,
@@ -54,6 +54,13 @@ export function storeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): StoreC
     ? resolve(env.GAMESTACK_DB)
     : join(homedir(), '.gamestack', 'gamestack.db')
   return { driver: 'sqlite', file }
+}
+
+/** Where uploaded and generated art lives. Sibling of the database, same logic. */
+export function assetRootFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return env.GAMESTACK_ASSETS
+    ? resolve(env.GAMESTACK_ASSETS)
+    : join(homedir(), '.gamestack', 'assets')
 }
 
 export function createDataSource(config: StoreConfig): DataSource {

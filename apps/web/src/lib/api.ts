@@ -15,59 +15,154 @@ export interface Project {
   updatedAt: string
 }
 
-export interface KindField {
+export type FieldType =
+  | 'string'
+  | 'text'
+  | 'markdown'
+  | 'number'
+  | 'boolean'
+  | 'select'
+  | 'multiselect'
+  | 'ref'
+  | 'reflist'
+  | 'list'
+  | 'url'
+  | 'date'
+  | 'color'
+  | 'image'
+
+export interface TypeField {
   key: string
   label: string
-  type: 'string' | 'text' | 'number' | 'boolean' | 'select' | 'ref' | 'list'
+  type: FieldType
+  required?: boolean
   options?: string[]
+  refTypes?: string[]
+  relation?: string
   help?: string
+  summary?: boolean
 }
 
-export interface Kind {
+export interface Trait {
+  key: string
+  label: string
+  what: string
+}
+
+/**
+ * A type: the schema for a category of thing.
+ *
+ * Three orthogonal axes, deliberately not collapsed into one: `group` decides
+ * where it appears, `traits` decide which modules engage it, and the roles that
+ * may write it live on the ROLES. Nothing here grants permission.
+ */
+export interface ObjectType {
   key: string
   label: string
   labelPlural: string
-  hat: string
+  group: string
+  traits: string[]
   glyph: string
-  fields: KindField[]
+  description: string
+  fields: TypeField[]
+  bodyTemplate: string
+  position: number
+  source: string
 }
 
-export interface GraphNode {
+export interface TypeWithUsage extends ObjectType {
+  /** Named to match the server exactly. These types are hand-written, so a
+      near-miss like `count` compiles fine and silently reads undefined. */
+  objectCount: number
+  writeRoles: string[]
+  wildcardRoles: string[]
+}
+
+export interface GameObject {
   id: string
   ref: string
-  kindKey: string
+  typeKey: string
   title: string
   body: string
   fields: Record<string, unknown>
+  aliases: string[]
+  coverAssetId: string | null
   trust: string
   actor: string
   revision: number
   tombstoned: number
+  createdAt: string
   updatedAt: string
 }
 
-export interface Edge {
+export type RefEntity = 'object' | 'card' | 'asset' | 'prompt' | 'type' | 'role'
+export type Surface = 'wiki' | 'board' | 'art' | 'schema' | 'roles'
+
+export interface ResolvedRef {
+  ref: string
+  entity: RefEntity
+  exists: boolean
+  title: string
+  subtitle: string
+  glyph: string
+  typeKey: string | null
+  surface: Surface
+  thumb: string | null
+  tombstoned: boolean
+}
+
+export interface Link {
   id: string
-  subject: string
-  predicate: string
-  object: string
+  from: string
+  relation: string
+  to: string
+  origin: 'prose' | 'field' | 'authored' | 'bulk'
+  attrs: Record<string, unknown>
 }
 
-export interface NodeContext {
-  node: GraphNode
-  outgoing: Array<{ edge: Edge; target: GraphNode | null }>
-  incoming: Array<{ edge: Edge; source: GraphNode | null }>
+export interface Relation {
+  key: string
+  label: string
+  inverseLabel: string
+  fromTypes: string[]
+  toTypes: string[]
+  cardinality: string
+}
+
+/** Everything a page needs about one ref. Works for cards and art too. */
+export interface RefContext {
+  ref: string
+  resolved: ResolvedRef
+  object: GameObject | null
+  type: ObjectType | null
+  outgoing: Array<{ link: Link; target: ResolvedRef }>
+  incoming: Array<{ link: Link; source: ResolvedRef }>
+  /** How to name each relation in play, forwards and backwards. */
+  vocabulary: Record<string, { label: string; inverseLabel: string }>
   unresolved: string[]
+  assets: Asset[]
+  prompts: Prompt[]
 }
 
-export interface HatScope {
+export interface SearchHit {
+  ref: string
+  entity: RefEntity
+  title: string
+  subtitle: string
+  glyph: string
+  snippet: string | null
+  thumb: string | null
+  score: number
+}
+
+export interface RoleScope {
   read: string[]
   write: string[]
   call: string[]
   spend: { usdPerCard: number; usdPerDay: number }
 }
 
-export interface Hat {
+export interface Role {
   key: string
   label: string
   glyph: string
@@ -76,7 +171,8 @@ export interface Hat {
   holderRef: string | null
   status: 'idle' | 'working' | 'blocked' | 'review'
   currentCardId: string | null
-  scope: HatScope
+  scope: RoleScope
+  brief: string
   spentToday: number
   enabled: number
 }
@@ -95,7 +191,7 @@ export interface Card {
   number: number
   title: string
   body: string
-  hatKey: string
+  roleKey: string
   columnKey: string
   position: number
   refs: string[]
@@ -104,9 +200,29 @@ export interface Card {
   claimedBy: string | null
 }
 
+export type AssetCategory = 'concept' | 'reference' | 'texture' | 'model' | 'icon' | 'audio'
+
+export interface Asset {
+  id: string
+  slug: string
+  objectRef: string | null
+  title: string
+  caption: string
+  category: AssetCategory
+  mimeType: string | null
+  bytes: number
+  width: number
+  height: number
+  position: number
+  promptId: string | null
+  trust: string
+  createdAt: string
+}
+
 export interface Prompt {
   id: string
-  nodeRef: string | null
+  slug: string
+  objectRef: string | null
   title: string
   subject: string
   styleRef: string | null
@@ -116,14 +232,14 @@ export interface Prompt {
   negative: string
   composed: string
   status: string
-  hatKey: string
+  roleKey: string
   updatedAt: string
 }
 
 export interface Activity {
   id: string
   actor: string
-  hatKey: string | null
+  roleKey: string | null
   action: string
   target: string | null
   detail: Record<string, unknown>
@@ -131,12 +247,13 @@ export interface Activity {
 }
 
 export interface Stats {
-  nodes: number
-  edges: number
+  objects: number
+  links: number
   cards: number
   prompts: number
-  kinds: number
-  hats: number
+  types: number
+  roles: number
+  assets: number
   brokenLinks: number
   spentToday: number
 }
@@ -152,57 +269,63 @@ export class ApiError extends Error {
   }
 }
 
-/** Who the studio says it is. An agent sends a hat here and gets scope-checked. */
+/** Who the studio says it is. An agent sends a role here and gets scope-checked. */
 export interface ActingAs {
   actor: string
-  hat?: string | null
+  role?: string | null
   card?: string | null
 }
 
-let acting: ActingAs = { actor: 'human:local', hat: null, card: null }
+let acting: ActingAs = { actor: 'human:local', role: null, card: null }
 export const setActingAs = (next: ActingAs): void => {
   acting = next
 }
+export const actingAs = (): ActingAs => acting
+
+function authHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'x-gamestack-actor': acting.actor }
+  if (acting.role) headers['x-gamestack-role'] = acting.role
+  if (acting.card) headers['x-gamestack-card'] = acting.card
+  return headers
+}
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    'x-gamestack-actor': acting.actor,
-  }
-  if (acting.hat) headers['x-gamestack-hat'] = acting.hat
-  if (acting.card) headers['x-gamestack-card'] = acting.card
-
-  const res = await fetch(`/api${path}`, { ...init, headers: { ...headers, ...init.headers } })
+  const res = await fetch(`/api${path}`, {
+    ...init,
+    headers: { 'content-type': 'application/json', ...authHeaders(), ...init.headers },
+  })
   if (res.status === 204) return undefined as T
   const text = await res.text()
   const data: unknown = text ? JSON.parse(text) : null
   if (!res.ok) {
     const d = (data ?? {}) as Record<string, unknown>
-    throw new ApiError(
-      String(d.error ?? res.statusText),
-      String(d.code ?? 'error'),
-      res.status,
-      d,
-    )
+    throw new ApiError(String(d.error ?? res.statusText), String(d.code ?? 'error'), res.status, d)
   }
   return data as T
 }
 
-const q = (params: Record<string, string | number | undefined>): string => {
+const q = (params: Record<string, string | number | undefined | null>): string => {
   const usp = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') usp.set(k, String(v))
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') usp.set(k, String(v))
+  }
   const s = usp.toString()
   return s ? `?${s}` : ''
 }
 
 const body = (data: unknown): RequestInit => ({ body: JSON.stringify(data) })
 
+/** Where an image lives. Same shape the server puts in `thumb`. */
+export const assetSrc = (pid: string, assetId: string): string =>
+  `/api/projects/${pid}/assets/${assetId}/raw`
+
 export const api = {
   health: () => call<{ ok: boolean; store: string; schemaVersion: string }>('/health'),
   templates: () =>
-    call<Array<{ key: string; label: string; description: string; kinds: number; hats: string[] }>>(
+    call<Array<{ key: string; label: string; description: string; types: number; roles: string[] }>>(
       '/templates',
     ),
+  traits: () => call<Trait[]>('/traits'),
 
   projects: () => call<Project[]>('/projects'),
   project: (pid: string) => call<Project>(`/projects/${pid}`),
@@ -211,35 +334,94 @@ export const api = {
   deleteProject: (pid: string) => call<void>(`/projects/${pid}`, { method: 'DELETE' }),
   stats: (pid: string) => call<Stats>(`/projects/${pid}/stats`),
 
-  kinds: (pid: string) => call<Kind[]>(`/projects/${pid}/kinds`),
-  nodes: (pid: string, opts: { kind?: string; q?: string } = {}) =>
-    call<GraphNode[]>(`/projects/${pid}/nodes${q({ kind: opts.kind, q: opts.q })}`),
-  node: (pid: string, ref: string) => call<NodeContext>(`/projects/${pid}/node${q({ ref })}`),
-  createNode: (pid: string, input: { kindKey: string; title: string; body?: string }) =>
-    call<GraphNode>(`/projects/${pid}/nodes`, { method: 'POST', ...body(input) }),
-  updateNode: (
+  // ---- schema -------------------------------------------------------------
+  types: (pid: string) => call<TypeWithUsage[]>(`/projects/${pid}/types`),
+  createType: (pid: string, input: Partial<ObjectType> & { writeRoles?: string[] }) =>
+    call<ObjectType>(`/projects/${pid}/types`, { method: 'POST', ...body(input) }),
+  updateType: (pid: string, key: string, patch: Partial<ObjectType> & { writeRoles?: string[] }) =>
+    call<ObjectType>(`/projects/${pid}/types/${key}`, { method: 'PATCH', ...body(patch) }),
+  renameType: (pid: string, key: string, next: string) =>
+    call<{ objects: number; links: number; cards: number }>(
+      `/projects/${pid}/types/${key}/rename`,
+      { method: 'POST', ...body({ key: next }) },
+    ),
+  deleteType: (pid: string, key: string) =>
+    call<{ deleted: true }>(`/projects/${pid}/types/${key}`, { method: 'DELETE' }),
+
+  // ---- wiki ---------------------------------------------------------------
+  tree: (pid: string) =>
+    call<Array<TypeWithUsage & { objects: Array<{ ref: string; title: string; coverAssetId: string | null }> }>>(
+      `/projects/${pid}/tree`,
+    ),
+  objects: (pid: string, opts: { type?: string; q?: string; limit?: number } = {}) =>
+    call<GameObject[]>(`/projects/${pid}/objects${q(opts)}`),
+  object: (pid: string, ref: string) => call<RefContext>(`/projects/${pid}/object${q({ ref })}`),
+  createObject: (
+    pid: string,
+    input: { typeKey: string; title: string; body?: string; fields?: Record<string, unknown> },
+  ) => call<GameObject>(`/projects/${pid}/objects`, { method: 'POST', ...body(input) }),
+  updateObject: (
     pid: string,
     ref: string,
-    patch: { title?: string; body?: string; fields?: Record<string, unknown>; expectRevision?: number },
-  ) => call<GraphNode>(`/projects/${pid}/node${q({ ref })}`, { method: 'PATCH', ...body(patch) }),
-  deleteNode: (pid: string, ref: string, mode: 'refuse' | 'tombstone' = 'refuse') =>
+    patch: {
+      title?: string
+      body?: string
+      fields?: Record<string, unknown>
+      coverAssetId?: string | null
+      expectRevision?: number
+    },
+  ) => call<GameObject>(`/projects/${pid}/object${q({ ref })}`, { method: 'PATCH', ...body(patch) }),
+  deleteObject: (pid: string, ref: string, mode: 'refuse' | 'tombstone' = 'refuse') =>
     call<{ deleted: boolean; tombstoned: boolean; backlinks: number }>(
-      `/projects/${pid}/node${q({ ref, mode })}`,
+      `/projects/${pid}/object${q({ ref, mode })}`,
       { method: 'DELETE' },
     ),
 
-  hats: (pid: string) => call<Hat[]>(`/projects/${pid}/hats`),
-  takeHat: (pid: string, key: string) =>
-    call<Hat>(`/projects/${pid}/hats/${key}/take`, { method: 'POST' }),
-  assignHat: (pid: string, key: string, type: string, ref: string | null) =>
-    call<Hat>(`/projects/${pid}/hats/${key}/assign`, { method: 'POST', ...body({ type, ref }) }),
+  // ---- the address space --------------------------------------------------
+  resolve: (pid: string, refs: string[]) =>
+    call<ResolvedRef[]>(`/projects/${pid}/refs/resolve`, { method: 'POST', ...body({ refs }) }),
+  search: (
+    pid: string,
+    query: string,
+    opts: { limit?: number; entities?: string[]; types?: string[] } = {},
+  ) =>
+    call<SearchHit[]>(
+      `/projects/${pid}/search${q({
+        q: query,
+        limit: opts.limit,
+        entities: opts.entities?.join(','),
+        types: opts.types?.join(','),
+      })}`,
+    ),
+  relations: (pid: string) => call<Relation[]>(`/projects/${pid}/relations`),
+  createRelation: (pid: string, input: { key: string; label?: string; inverseLabel?: string }) =>
+    call<Relation>(`/projects/${pid}/relations`, { method: 'POST', ...body(input) }),
+  brokenLinks: (pid: string) =>
+    call<Array<{ id: string; from: string; relation: string; to: string }>>(
+      `/projects/${pid}/links/broken`,
+    ),
+  addLink: (pid: string, input: { from: string; relation: string; to: string }) =>
+    call<Link>(`/projects/${pid}/links`, { method: 'POST', ...body(input) }),
+  removeLink: (pid: string, id: string) =>
+    call<void>(`/projects/${pid}/links/${id}`, { method: 'DELETE' }),
 
-  board: (pid: string) =>
-    call<{ columns: BoardColumn[]; cards: Card[] }>(`/projects/${pid}/board`),
+  // ---- roles --------------------------------------------------------------
+  roles: (pid: string) => call<Role[]>(`/projects/${pid}/roles`),
+  updateRole: (pid: string, key: string, patch: Partial<Role>) =>
+    call<Role>(`/projects/${pid}/roles/${key}`, { method: 'PATCH', ...body(patch) }),
+  takeRole: (pid: string, key: string) =>
+    call<Role>(`/projects/${pid}/roles/${key}/take`, { method: 'POST' }),
+  assignRole: (pid: string, key: string, type: string, ref: string | null) =>
+    call<Role>(`/projects/${pid}/roles/${key}/assign`, { method: 'POST', ...body({ type, ref }) }),
+
+  // ---- board --------------------------------------------------------------
+  board: (pid: string) => call<{ columns: BoardColumn[]; cards: Card[] }>(`/projects/${pid}/board`),
   createCard: (
     pid: string,
-    input: { title: string; hatKey: string; columnKey?: string; budgetUsd?: number; refs?: string[] },
+    input: { title: string; body?: string; roleKey: string; columnKey?: string; budgetUsd?: number; refs?: string[] },
   ) => call<Card>(`/projects/${pid}/cards`, { method: 'POST', ...body(input) }),
+  updateCard: (pid: string, id: string, patch: Partial<Card>) =>
+    call<Card>(`/projects/${pid}/cards/${id}`, { method: 'PATCH', ...body(patch) }),
   moveCard: (pid: string, id: string, columnKey: string) =>
     call<Card>(`/projects/${pid}/cards/${id}/move`, { method: 'POST', ...body({ columnKey }) }),
   claimCard: (pid: string, id: string) =>
@@ -248,11 +430,52 @@ export const api = {
     call<Card>(`/projects/${pid}/cards/${id}/release`, { method: 'POST' }),
   deleteCard: (pid: string, id: string) =>
     call<void>(`/projects/${pid}/cards/${id}`, { method: 'DELETE' }),
-  nextCard: (pid: string, hat: string) =>
-    call<Card | null>(`/projects/${pid}/board/next${q({ hat })}`),
+  nextCard: (pid: string, role: string) => call<Card | null>(`/projects/${pid}/board/next${q({ role })}`),
 
-  prompts: (pid: string, nodeRef?: string) =>
-    call<Prompt[]>(`/projects/${pid}/prompts${q({ nodeRef })}`),
+  // ---- art ----------------------------------------------------------------
+  assets: (pid: string, opts: { objectRef?: string; promptId?: string; unbound?: string } = {}) =>
+    call<Asset[]>(`/projects/${pid}/assets${q(opts)}`),
+  /**
+   * Upload raw bytes. Not JSON — the file IS the body, so a drag-and-drop is
+   * one request with no encoding step and no form library.
+   */
+  uploadAsset: async (
+    pid: string,
+    file: File,
+    opts: { objectRef?: string; title?: string; category?: string; promptId?: string } = {},
+  ): Promise<Asset> => {
+    const res = await fetch(
+      `/api/projects/${pid}/assets${q({
+        title: opts.title ?? file.name.replace(/\.[^.]+$/, ''),
+        objectRef: opts.objectRef,
+        category: opts.category,
+        promptId: opts.promptId,
+      })}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': file.type || 'application/octet-stream', ...authHeaders() },
+        body: file,
+      },
+    )
+    const text = await res.text()
+    const data: unknown = text ? JSON.parse(text) : null
+    if (!res.ok) {
+      const d = (data ?? {}) as Record<string, unknown>
+      throw new ApiError(String(d.error ?? res.statusText), String(d.code ?? 'error'), res.status, d)
+    }
+    return data as Asset
+  },
+  updateAsset: (pid: string, id: string, patch: Partial<Asset>) =>
+    call<Asset>(`/projects/${pid}/assets/${id}`, { method: 'PATCH', ...body(patch) }),
+  setCover: (pid: string, id: string) =>
+    call<Asset>(`/projects/${pid}/assets/${id}/cover`, { method: 'POST' }),
+  deleteAsset: (pid: string, id: string) =>
+    call<{ deleted: true }>(`/projects/${pid}/assets/${id}`, { method: 'DELETE' }),
+
+  prompts: (pid: string, objectRef?: string) =>
+    call<Prompt[]>(`/projects/${pid}/prompts${q({ objectRef })}`),
+  styles: (pid: string) =>
+    call<Array<{ ref: string; title: string; typeKey: string }>>(`/projects/${pid}/styles`),
   createPrompt: (pid: string, input: Record<string, unknown>) =>
     call<Prompt>(`/projects/${pid}/prompts`, { method: 'POST', ...body(input) }),
   updatePrompt: (pid: string, id: string, patch: Record<string, unknown>) =>
@@ -265,6 +488,5 @@ export const api = {
       ...body({ styleRef }),
     }),
 
-  activity: (pid: string, limit = 40) =>
-    call<Activity[]>(`/projects/${pid}/activity${q({ limit })}`),
+  activity: (pid: string, limit = 40) => call<Activity[]>(`/projects/${pid}/activity${q({ limit })}`),
 }

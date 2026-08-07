@@ -1,26 +1,37 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import type { WorkspaceData } from '../App.js'
-import { api, type BoardColumn, type Card } from '../lib/api.js'
+import { api, type BoardColumn, type Card, type RefContext } from '../lib/api.js'
 import { EmptyState, useUi } from '../lib/ui.js'
+import { Markdown, RefChip, useRefs } from '../lib/refs.js'
+import { RefPicker } from '../lib/RefPicker.js'
+import { Editor } from '../lib/Editor.js'
 
 /**
- * The board. Where hats meet.
+ * The board. Where roles meet.
  *
  * Columns are data rather than an enum, so a project can declare whatever
  * workflow it runs. Cards carry the four things that make an agent loop
- * controlled instead of open-ended: a named hat, a reference bar of real nodes,
- * a termination gate, and a budget cap.
+ * controlled instead of open-ended: a named role, a reference bar of real
+ * things, a termination gate, and a budget cap.
+ *
+ * A card is addressable as `card:412`, so writing `#412` in any page links to
+ * it and the card learns which pages talk about it — the wiki and the board are
+ * one graph with two views, not two apps with a foreign key.
  */
 export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData }) {
   const { attempt, toast } = useUi()
+  const [params, setParams] = useSearchParams()
+  const openRef = params.get('ref') ?? ''
+
   const [columns, setColumns] = useState<BoardColumn[]>([])
   const [cards, setCards] = useState<Card[]>([])
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
   const [title, setTitle] = useState('')
-  const [hatKey, setHatKey] = useState('')
-  const [filterHat, setFilterHat] = useState<string | null>(null)
+  const [roleKey, setRoleKey] = useState('')
+  const [filterRole, setFilterRole] = useState<string | null>(null)
 
   const load = useCallback(
     () =>
@@ -34,8 +45,8 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
 
   useEffect(load, [load])
   useEffect(() => {
-    setHatKey(data.hats[0]?.key ?? '')
-  }, [data.hats])
+    setRoleKey(data.roles[0]?.key ?? '')
+  }, [data.roles])
 
   const move = async (cardId: string, columnKey: string) => {
     const card = cards.find((c) => c.id === cardId)
@@ -48,10 +59,8 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
   }
 
   const add = async (columnKey: string) => {
-    if (!title.trim() || !hatKey) return
-    const card = await attempt(() =>
-      api.createCard(pid, { title: title.trim(), hatKey, columnKey }),
-    )
+    if (!title.trim() || !roleKey) return
+    const card = await attempt(() => api.createCard(pid, { title: title.trim(), roleKey, columnKey }))
     if (card) {
       setTitle('')
       setAdding(null)
@@ -65,20 +74,18 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
     if (res) {
       toast(`Claimed #${card.number}`)
       load()
+      data.reload()
     }
   }
 
-  const askNext = async (hat: string) => {
-    const card = await attempt(() => api.nextCard(pid, hat))
-    toast(
-      card
-        ? `Next for ${hat}: #${card.number} ${card.title}`
-        : `Nothing ready for ${hat}`,
-    )
+  const askNext = async (role: string) => {
+    const card = await attempt(() => api.nextCard(pid, role))
+    toast(card ? `Next for ${role}: #${card.number} ${card.title}` : `Nothing ready for ${role}`)
   }
 
-  const visible = filterHat ? cards.filter((c) => c.hatKey === filterHat) : cards
-  const hatOf = (key: string) => data.hats.find((h) => h.key === key)
+  const visible = filterRole ? cards.filter((c) => c.roleKey === filterRole) : cards
+  const roleOf = (key: string) => data.roles.find((r) => r.key === key)
+  const openCard = cards.find((c) => `card:${c.number}` === openRef) ?? null
 
   if (columns.length === 0) {
     return (
@@ -96,20 +103,20 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
         <h1 style={{ margin: 0 }}>Board</h1>
         <span className="spacer" style={{ flex: 1 }} />
         <select
-          value={filterHat ?? ''}
-          onChange={(e) => setFilterHat(e.target.value || null)}
-          title="Swimlane by hat"
+          value={filterRole ?? ''}
+          onChange={(e) => setFilterRole(e.target.value || null)}
+          title="Swimlane by role"
         >
-          <option value="">All hats</option>
-          {data.hats.map((h) => (
-            <option key={h.key} value={h.key}>
-              {h.glyph} {h.label}
+          <option value="">All roles</option>
+          {data.roles.map((r) => (
+            <option key={r.key} value={r.key}>
+              {r.glyph} {r.label}
             </option>
           ))}
         </select>
-        {filterHat && (
-          <button onClick={() => void askNext(filterHat)} title="The call an agent makes">
-            What is next for this hat?
+        {filterRole && (
+          <button onClick={() => void askNext(filterRole)} title="The call an agent makes">
+            What is next for this role?
           </button>
         )}
       </div>
@@ -117,8 +124,8 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
       {cards.length === 0 && (
         <EmptyState
           title="Nothing on the board"
-          what="Cards are how a human and a fleet of agents share one queue. Each names the hat allowed to do it, so an agent is never offered work it could not legally perform."
-          cli="gamestack card new 'Concept the waterfront' --hat art-director --budget 2.50"
+          what="Cards are how a human and a fleet of agents share one queue. Each names the role allowed to do it, so an agent is never offered work it could not legally perform."
+          cli="gamestack card new 'Concept the waterfront' --role art-director --budget 2.50"
         />
       )}
 
@@ -148,9 +155,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{col.label}</span>
                   <span className="muted mono">{inColumn.length}</span>
                   {col.isReady === 1 && (
-                    <span className="tag" title="Agents may claim from here">
-                      claimable
-                    </span>
+                    <span className="tag" title="Agents may claim from here">claimable</span>
                   )}
                 </div>
                 {col.wipLimit > 0 && (
@@ -162,7 +167,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
 
               <div className="column-body">
                 {inColumn.map((card) => {
-                  const hat = hatOf(card.hatKey)
+                  const role = roleOf(card.roleKey)
                   const pct = card.budgetUsd > 0 ? (card.spentUsd / card.budgetUsd) * 100 : 0
                   return (
                     <div
@@ -171,22 +176,28 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                       draggable
                       onDragStart={() => setDragging(card.id)}
                       onDragEnd={() => setDragging(null)}
+                      onClick={() => setParams({ ref: `card:${card.number}` })}
                     >
                       <div className="card-title">
                         <span className="mono muted">#{card.number}</span> {card.title}
                       </div>
-                      <div className="card-meta">
-                        <span className="tag" title={hat?.description}>
-                          {hat?.glyph} {hat?.label ?? card.hatKey}
+                      {card.refs.length > 0 && (
+                        <div className="card-refs" onClick={(e) => e.stopPropagation()}>
+                          {card.refs.slice(0, 3).map((ref) => (
+                            <RefChip key={ref} refId={ref} />
+                          ))}
+                          {card.refs.length > 3 && (
+                            <span className="muted mono">+{card.refs.length - 3}</span>
+                          )}
+                        </div>
+                      )}
+                      <div className="card-meta" onClick={(e) => e.stopPropagation()}>
+                        <span className="tag" title={role?.description}>
+                          {role?.glyph} {role?.label ?? card.roleKey}
                         </span>
                         {card.claimedBy && (
                           <span className="tag claimed" title={`held by ${card.claimedBy}`}>
                             {card.claimedBy.replace(/^agent:/, '')}
-                          </span>
-                        )}
-                        {card.refs.length > 0 && (
-                          <span className="tag" title={card.refs.join('\n')}>
-                            {card.refs.length} ref
                           </span>
                         )}
                         <span style={{ flex: 1 }} />
@@ -216,10 +227,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                       </div>
                       {card.budgetUsd > 0 && (
                         <div className="budget" title={`$${card.spentUsd} of $${card.budgetUsd}`}>
-                          <i
-                            className={pct > 100 ? 'over' : ''}
-                            style={{ width: `${Math.min(100, pct)}%` }}
-                          />
+                          <i className={pct > 100 ? 'over' : ''} style={{ width: `${Math.min(100, pct)}%` }} />
                         </div>
                       )}
                     </div>
@@ -238,20 +246,16 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                         if (e.key === 'Escape') setAdding(null)
                       }}
                     />
-                    <select value={hatKey} onChange={(e) => setHatKey(e.target.value)}>
-                      {data.hats.map((h) => (
-                        <option key={h.key} value={h.key}>
-                          {h.glyph} {h.label}
+                    <select value={roleKey} onChange={(e) => setRoleKey(e.target.value)}>
+                      {data.roles.map((r) => (
+                        <option key={r.key} value={r.key}>
+                          {r.glyph} {r.label}
                         </option>
                       ))}
                     </select>
                     <div className="row">
-                      <button className="primary" onClick={() => void add(col.key)}>
-                        Add
-                      </button>
-                      <button className="ghost" onClick={() => setAdding(null)}>
-                        Cancel
-                      </button>
+                      <button className="primary" onClick={() => void add(col.key)}>Add</button>
+                      <button className="ghost" onClick={() => setAdding(null)}>Cancel</button>
                     </div>
                   </div>
                 ) : (
@@ -267,6 +271,139 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
             </div>
           )
         })}
+      </div>
+
+      {openCard && (
+        <CardDrawer
+          pid={pid}
+          card={openCard}
+          data={data}
+          onClose={() => setParams({})}
+          onChanged={() => {
+            load()
+            data.reload()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+/**
+ * A card, opened.
+ *
+ * The reference bar and the backlink list are the same machinery the wiki uses,
+ * pointed at a `card:` ref. That is the whole payoff of one address space: this
+ * screen did not need a board-specific linking feature.
+ */
+function CardDrawer({
+  pid,
+  card,
+  data,
+  onClose,
+  onChanged,
+}: {
+  pid: string
+  card: Card
+  data: WorkspaceData
+  onClose: () => void
+  onChanged: () => void
+}) {
+  const { attempt, toast } = useUi()
+  const refs = useRefs()
+  const [context, setContext] = useState<RefContext | null>(null)
+  const [body, setBody] = useState(card.body)
+  const [refList, setRefList] = useState<string[]>(card.refs)
+  const [editing, setEditing] = useState(false)
+
+  useEffect(() => {
+    void attempt(async () => setContext(await api.object(pid, `card:${card.number}`)))
+  }, [pid, card.number, attempt])
+
+  const save = async () => {
+    const saved = await attempt(() => api.updateCard(pid, card.id, { body, refs: refList }))
+    if (!saved) return
+    toast(`#${card.number} saved`)
+    setEditing(false)
+    refs.invalidate()
+    onChanged()
+    setContext(await api.object(pid, `card:${card.number}`))
+  }
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="drawer arrive" onClick={(e) => e.stopPropagation()}>
+        <header className="page-head">
+          <div className="page-title-row">
+            <h2 className="page-title">
+              <span className="mono muted">#{card.number}</span> {card.title}
+            </h2>
+            <span className="spacer" />
+            {editing ? (
+              <>
+                <button className="ghost" onClick={() => { setEditing(false); setBody(card.body); setRefList(card.refs) }}>
+                  Cancel
+                </button>
+                <button className="primary" onClick={() => void save()}>Save</button>
+              </>
+            ) : (
+              <button className="ghost" onClick={() => setEditing(true)}>Edit</button>
+            )}
+            <button className="ghost" onClick={onClose}>✕</button>
+          </div>
+          <div className="page-meta">
+            <code className="muted">card:{card.number}</code>
+            <span className="badge">
+              {data.roles.find((r) => r.key === card.roleKey)?.label ?? card.roleKey}
+            </span>
+            <span className="dim">{card.columnKey}</span>
+            {card.claimedBy && <span className="badge">held by {card.claimedBy}</span>}
+          </div>
+        </header>
+
+        <div className="panel">
+          <div className="kicker panel-head">Reference bar — what done looks like</div>
+          {editing ? (
+            <div style={{ padding: 10 }}>
+              <RefPicker pid={pid} value={refList} many onChange={(v) => setRefList(v as string[])} />
+            </div>
+          ) : refList.length === 0 ? (
+            <p className="dim" style={{ padding: '0 10px 10px' }}>
+              Nothing cited. A card whose definition of done points at real pages is a card an
+              agent can finish without asking.
+            </p>
+          ) : (
+            <div className="chips" style={{ padding: 10 }}>
+              {refList.map((ref) => (
+                <RefChip key={ref} refId={ref} />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {editing ? (
+          <Editor pid={pid} value={body} onChange={setBody} onSave={() => void save()} rows={12} />
+        ) : body.trim() ? (
+          <Markdown source={body} projectId={pid} />
+        ) : (
+          <p className="dim">No description. Write <code>#412</code> or <code>[[a ref]]</code> in one and it links.</p>
+        )}
+
+        {context && context.incoming.length > 0 && (
+          <div className="panel">
+            <div className="kicker panel-head">Referenced by {context.incoming.length}</div>
+            <div className="link-list">
+              {context.incoming.map(({ link, source }) => (
+                <div key={link.id} className="link-row">
+                  <span className="muted mono">
+                    {context.vocabulary[link.relation]?.inverseLabel ?? link.relation}
+                  </span>
+                  <RefChip refId={source?.ref ?? link.from} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

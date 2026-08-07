@@ -1,18 +1,81 @@
 import { newId, nowIso, type Card } from '@gamestack/db'
 import { badRequest, conflict, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
+import { normalizeRef, resolveRefs } from './refs.js'
+import { syncProseLinks } from './objects.js'
 import type { Actor } from './scope.js'
 
 const CLAIM_TTL_MS = 15 * 60 * 1000
+
+/** A card's address in the same space as everything else. */
+export const cardRef = (card: Pick<Card, 'number'>): string => `card:${card.number}`
 
 export async function listColumns(ctx: Ctx, projectId: string) {
   return ctx.columns.find({ where: { projectId }, order: { position: 'ASC' } })
 }
 
-export async function listCards(ctx: Ctx, projectId: string, opts: { hatKey?: string } = {}) {
+export async function listCards(ctx: Ctx, projectId: string, opts: { roleKey?: string } = {}) {
   const where: Record<string, unknown> = { projectId }
-  if (opts.hatKey) where.hatKey = opts.hatKey
+  if (opts.roleKey) where.roleKey = opts.roleKey
   return ctx.cards.find({ where, order: { position: 'ASC' } })
+}
+
+export async function getCard(ctx: Ctx, projectId: string, idOrNumber: string): Promise<Card> {
+  const asNumber = Number(idOrNumber.replace(/^#/, ''))
+  const card = Number.isFinite(asNumber) && String(asNumber) === idOrNumber.replace(/^#/, '')
+    ? await ctx.cards.findOneBy({ projectId, number: asNumber })
+    : await ctx.cards.findOneBy({ projectId, id: idOrNumber })
+  if (!card) throw notFound('card')
+  return card
+}
+
+/**
+ * Normalize and verify a card's reference bar.
+ *
+ * The bar is what "done looks like this" points at, so a ref that does not
+ * resolve is worse than useless — it is a spec that reads as satisfied. Bad
+ * refs are rejected at write time rather than rendered as dead chips later.
+ */
+async function checkRefs(ctx: Ctx, projectId: string, refs: string[]): Promise<string[]> {
+  const normalized = [...new Set(refs.map(normalizeRef).filter(Boolean))]
+  if (normalized.length === 0) return []
+  const resolved = await resolveRefs(ctx, projectId, normalized)
+  const missing = resolved.filter((r) => !r.exists).map((r) => r.ref)
+  if (missing.length) {
+    throw badRequest(`these references do not exist: ${missing.join(', ')}`, { missing })
+  }
+  return normalized
+}
+
+/**
+ * Re-derive every link a card implies, from both its prose and its bar.
+ *
+ * The bar is a deliberate citation and the prose is an offhand mention, so they
+ * get different relations and different origins. Both are derived on save,
+ * which is why a page can ask "what work references me" without the board and
+ * the wiki knowing anything about each other.
+ */
+async function syncCardLinks(ctx: Ctx, projectId: string, card: Card): Promise<void> {
+  const ref = cardRef(card)
+  await syncProseLinks(ctx, projectId, ref, `${card.title}\n${card.body}`)
+
+  await ctx.links.delete({ projectId, from: ref, relation: 'references', origin: 'field' })
+  if (card.refs.length === 0) return
+  const now = nowIso()
+  await ctx.links.save(
+    card.refs.map((to) =>
+      ctx.links.create({
+        id: newId('link'),
+        projectId,
+        from: ref,
+        relation: 'references',
+        to,
+        attrs: {},
+        origin: 'field',
+        createdAt: now,
+      }),
+    ),
+  )
 }
 
 export async function createCard(
@@ -22,7 +85,7 @@ export async function createCard(
   input: {
     title: string
     body?: string
-    hatKey: string
+    roleKey: string
     columnKey?: string
     refs?: string[]
     budgetUsd?: number
@@ -32,14 +95,15 @@ export async function createCard(
   const title = input.title.trim()
   if (!title) throw badRequest('a card needs a title')
 
-  const hat = await ctx.hats.findOneBy({ projectId, key: input.hatKey })
-  if (!hat) throw badRequest(`unknown hat "${input.hatKey}"`)
+  const role = await ctx.roles.findOneBy({ projectId, key: input.roleKey })
+  if (!role) throw badRequest(`unknown role "${input.roleKey}"`)
 
   const columns = await listColumns(ctx, projectId)
   const first = columns[0]
   if (!first) throw badRequest('this project has no board columns')
   const columnKey = input.columnKey ?? first.key
 
+  const refs = await checkRefs(ctx, projectId, input.refs ?? [])
   const last = await ctx.cards.findOne({
     where: { projectId },
     order: { number: 'DESC' },
@@ -53,10 +117,10 @@ export async function createCard(
       number: (last?.number ?? 0) + 1,
       title,
       body: input.body ?? '',
-      hatKey: input.hatKey,
+      roleKey: input.roleKey,
       columnKey,
       position: Date.now(),
-      refs: input.refs ?? [],
+      refs,
       gate: input.gate ?? { validators: [], accept: 'human' },
       budgetUsd: input.budgetUsd ?? 0,
       spentUsd: 0,
@@ -69,13 +133,14 @@ export async function createCard(
     }),
   )
 
+  await syncCardLinks(ctx, projectId, card)
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: actor.hatKey,
+    roleKey: actor.roleKey,
     action: 'card.create',
-    target: card.id,
+    target: cardRef(card),
     cardId: card.id,
-    detail: { number: card.number, title, hat: input.hatKey },
+    detail: { number: card.number, title, role: input.roleKey },
   })
   return card
 }
@@ -116,9 +181,9 @@ export async function moveCard(
   const saved = await ctx.cards.save(card)
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: actor.hatKey,
+    roleKey: actor.roleKey,
     action: 'card.move',
-    target: saved.id,
+    target: cardRef(saved),
     cardId: saved.id,
     detail: { from, to: columnKey },
   })
@@ -129,31 +194,24 @@ export async function moveCard(
  * The "what is my next task" call an agent actually makes.
  *
  * Ordering is a graph query over blockedBy rather than a scheduler, and the
- * result respects the hat: an agent is never offered work it could not legally
+ * result respects the role: an agent is never offered work it could not legally
  * do, so a scope denial is a bug rather than a normal Tuesday.
  */
 export async function nextCard(
   ctx: Ctx,
   projectId: string,
-  hatKey: string,
+  roleKey: string,
 ): Promise<Card | null> {
-  const readyColumns = (await listColumns(ctx, projectId)).filter((c) => c.isReady)
-  if (readyColumns.length === 0) return null
-  const readyKeys = new Set(readyColumns.map((c) => c.key))
+  const columns = await listColumns(ctx, projectId)
+  const readyKeys = new Set(columns.filter((c) => c.isReady).map((c) => c.key))
+  if (readyKeys.size === 0) return null
+  const doneKeys = new Set(columns.filter((c) => c.isDone).map((c) => c.key))
 
-  const cards = await ctx.cards.find({
-    where: { projectId, hatKey },
-    order: { position: 'ASC' },
-  })
+  const allCards = await ctx.cards.find({ where: { projectId }, order: { position: 'ASC' } })
+  const byId = new Map(allCards.map((c) => [c.id, c]))
 
-  const doneKeys = new Set(
-    (await listColumns(ctx, projectId)).filter((c) => c.isDone).map((c) => c.key),
-  )
-  const byId = new Map(cards.map((c) => [c.id, c]))
-  const allCards = await ctx.cards.findBy({ projectId })
-  for (const c of allCards) byId.set(c.id, c)
-
-  for (const card of cards) {
+  for (const card of allCards) {
+    if (card.roleKey !== roleKey) continue
     if (!readyKeys.has(card.columnKey)) continue
     if (isClaimLive(card)) continue
     const blocked = card.blockedBy.some((id) => {
@@ -206,19 +264,19 @@ export async function claimCard(
     throw conflict('another actor claimed this card first', { cardId })
   }
 
-  // The hat now shows what it is working on. Without this the crew strip is
+  // The role now shows what it is working on. Without this the crew strip is
   // always empty, and "what is my fleet doing right now" — the reason the strip
   // exists — is unanswerable.
-  await ctx.hats.update(
-    { projectId, key: card.hatKey },
+  await ctx.roles.update(
+    { projectId, key: card.roleKey },
     { status: 'working', currentCardId: cardId, updatedAt: now },
   )
 
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: actor.hatKey,
+    roleKey: actor.roleKey,
     action: 'card.claim',
-    target: cardId,
+    target: cardRef(card),
     cardId,
     detail: staleClaim && staleClaim !== actor.id ? { reclaimedFrom: staleClaim } : {},
   })
@@ -241,18 +299,18 @@ export async function releaseCard(
   card.updatedAt = nowIso()
   const saved = await ctx.cards.save(card)
 
-  // Only clear the hat if it was on THIS card. A hat that moved on already has
-  // a newer current card, and clearing it here would blank a live one.
-  await ctx.hats.update(
-    { projectId, key: card.hatKey, currentCardId: cardId },
+  // Only clear the role if it was on THIS card. A role that moved on already
+  // has a newer current card, and clearing it here would blank a live one.
+  await ctx.roles.update(
+    { projectId, key: card.roleKey, currentCardId: cardId },
     { status: 'idle', currentCardId: null, updatedAt: card.updatedAt },
   )
 
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: actor.hatKey,
+    roleKey: actor.roleKey,
     action: 'card.release',
-    target: cardId,
+    target: cardRef(card),
     cardId,
   })
   return saved
@@ -263,18 +321,24 @@ export async function updateCard(
   projectId: string,
   actor: Actor,
   cardId: string,
-  patch: Partial<Pick<Card, 'title' | 'body' | 'hatKey' | 'budgetUsd' | 'refs' | 'blockedBy'>>,
+  patch: Partial<Pick<Card, 'title' | 'body' | 'roleKey' | 'budgetUsd' | 'refs' | 'blockedBy'>>,
 ): Promise<Card> {
   const card = await ctx.cards.findOneBy({ projectId, id: cardId })
   if (!card) throw notFound('card')
+  if (patch.refs) patch.refs = await checkRefs(ctx, projectId, patch.refs)
   Object.assign(card, patch)
   card.updatedAt = nowIso()
   const saved = await ctx.cards.save(card)
+
+  if (patch.body !== undefined || patch.title !== undefined || patch.refs !== undefined) {
+    await syncCardLinks(ctx, projectId, saved)
+  }
+
   await logActivity(ctx, projectId, {
     actor: actor.id,
-    hatKey: actor.hatKey,
+    roleKey: actor.roleKey,
     action: 'card.update',
-    target: cardId,
+    target: cardRef(saved),
     cardId,
     detail: { fields: Object.keys(patch) },
   })
@@ -282,5 +346,12 @@ export async function updateCard(
 }
 
 export async function deleteCard(ctx: Ctx, projectId: string, cardId: string): Promise<void> {
+  const card = await ctx.cards.findOneBy({ projectId, id: cardId })
+  if (!card) return
+  const ref = cardRef(card)
   await ctx.cards.delete({ projectId, id: cardId })
+  // Links FROM the card go with it. Links TO it are left alone deliberately:
+  // they become broken refs, which is a visible, fixable state — silently
+  // deleting other pages' citations is not.
+  await ctx.links.delete({ projectId, from: ref })
 }

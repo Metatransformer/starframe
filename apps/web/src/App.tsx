@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { api, setActingAs, type Hat, type Kind, type Project, type Stats } from './lib/api.js'
+import { api, setActingAs, type Project, type Role, type Stats, type TypeWithUsage } from './lib/api.js'
 import { EmptyState, UiProvider, useUi } from './lib/ui.js'
+import { RefProvider, forgetResolved } from './lib/refs.js'
+import { Palette } from './lib/Palette.js'
 import { ProjectPicker } from './screens/ProjectPicker.js'
 import { WikiModule } from './modules/WikiModule.js'
+import { SchemaModule } from './modules/SchemaModule.js'
 import { ArtModule } from './modules/ArtModule.js'
 import { BoardModule } from './modules/BoardModule.js'
-import { HatsModule } from './modules/HatsModule.js'
+import { RolesModule } from './modules/RolesModule.js'
 
 export function App() {
   return (
@@ -22,26 +25,31 @@ export function App() {
 }
 
 /**
- * Which surface a hat opens into.
+ * Which surface a role opens into.
  *
- * The rail is HATS, not modules — a hat is the role you are wearing, and the
- * tools follow from the role. Anything not listed lands in the wiki filtered to
- * the kinds that hat owns, which is the correct default: most roles are mostly
- * authoring.
+ * The rail is ROLES, not modules — a role is what you are doing, and the tools
+ * follow from that. Anything not listed lands in the wiki, which is the correct
+ * default: most roles are mostly authoring.
  */
-const HAT_SURFACE: Record<string, string> = {
+const ROLE_SURFACE: Record<string, string> = {
   producer: 'board',
   'art-director': 'art',
 }
 
-const surfaceForHat = (key: string): string => HAT_SURFACE[key] ?? 'wiki'
+const SURFACES: Array<[string, string]> = [
+  ['board', 'Board'],
+  ['wiki', 'Wiki'],
+  ['art', 'Art Studio'],
+  ['schema', 'Schema'],
+  ['roles', 'Crew & Scopes'],
+]
 
 export interface WorkspaceData {
   project: Project
-  kinds: Kind[]
-  hats: Hat[]
+  types: TypeWithUsage[]
+  roles: Role[]
   stats: Stats | null
-  activeHat: string | null
+  activeRole: string | null
   reload: () => void
 }
 
@@ -51,25 +59,25 @@ function Workspace() {
   const { attempt } = useUi()
 
   const [project, setProject] = useState<Project | null>(null)
-  const [kinds, setKinds] = useState<Kind[]>([])
-  const [hats, setHats] = useState<Hat[]>([])
+  const [types, setTypes] = useState<TypeWithUsage[]>([])
+  const [roles, setRoles] = useState<Role[]>([])
   const [stats, setStats] = useState<Stats | null>(null)
-  const [activeHat, setActiveHat] = useState<string | null>(null)
+  const [activeRole, setActiveRole] = useState<string | null>(null)
   const [store, setStore] = useState('')
   const [loading, setLoading] = useState(true)
 
   const reload = useCallback(() => {
     void attempt(async () => {
-      const [p, k, h, s, health] = await Promise.all([
+      const [p, t, r, s, health] = await Promise.all([
         api.project(pid),
-        api.kinds(pid),
-        api.hats(pid),
+        api.types(pid),
+        api.roles(pid),
         api.stats(pid),
         api.health(),
       ])
       setProject(p)
-      setKinds(k)
-      setHats(h)
+      setTypes(t)
+      setRoles(r)
       setStats(s)
       setStore(health.store)
       setLoading(false)
@@ -77,20 +85,21 @@ function Workspace() {
   }, [pid, attempt])
 
   useEffect(() => {
+    forgetResolved()
     reload()
   }, [reload])
 
-  // Wearing a hat in the UI sends it on every request, so the studio is subject
-  // to the same scope checks an agent is. If the art-director hat cannot write
-  // characters, neither can you while wearing it — which is the only way to
-  // find out that a scope is wrong before an agent does.
+  // Holding a role in the UI sends it on every request, so the studio is subject
+  // to the same scope checks an agent is. If the art-director role cannot write
+  // characters, neither can you while holding it — which is the only way to find
+  // out that a scope is wrong before an agent does.
   useEffect(() => {
-    setActingAs({ actor: 'human:local', hat: activeHat, card: null })
-  }, [activeHat])
+    setActingAs({ actor: 'human:local', role: activeRole, card: null })
+  }, [activeRole])
 
-  const pickHat = (key: string | null) => {
-    setActiveHat(key)
-    if (key) navigate(`/p/${pid}/${surfaceForHat(key)}`)
+  const pickRole = (key: string | null) => {
+    setActiveRole(key)
+    if (key) navigate(`/p/${pid}/${ROLE_SURFACE[key] ?? 'wiki'}`)
   }
 
   if (loading || !project) {
@@ -101,160 +110,157 @@ function Workspace() {
     )
   }
 
-  const data: WorkspaceData = { project, kinds, hats, stats, activeHat, reload }
+  const data: WorkspaceData = { project, types, roles, stats, activeRole, reload }
 
   return (
-    <div className="app">
-      <nav className="rail">
-        <div className="rail-head">
-          <div className="rail-title">{project.name}</div>
-          <div className="kicker" style={{ marginTop: 3 }}>
-            {project.template ?? 'blank'}
+    <RefProvider projectId={pid}>
+      <div className="app">
+        <nav className="rail">
+          <div className="rail-head">
+            <div className="rail-title">{project.name}</div>
+            <div className="kicker" style={{ marginTop: 3 }}>{project.template ?? 'blank'}</div>
           </div>
-        </div>
 
-        <div className="rail-section kicker">Hats</div>
-        <div className="list">
-          {hats.map((hat) => (
-            <button
-              key={hat.key}
-              className={`hat ${activeHat === hat.key ? 'active' : ''}`}
-              onClick={() => pickHat(hat.key)}
-              title={hat.description}
-            >
-              <span className="hat-glyph">{hat.glyph}</span>
-              <span className="hat-label">{hat.label}</span>
-              <span className={`dot ${hat.status}`} />
-            </button>
-          ))}
-        </div>
-
-        <div className="rail-section kicker">Surfaces</div>
-        <div className="list">
-          {[
-            ['board', 'Board'],
-            ['wiki', 'Wiki'],
-            ['art', 'Art Studio'],
-            ['hats', 'Crew & Scopes'],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              className={`list-item ${surface === key ? 'active' : ''}`}
-              onClick={() => navigate(`/p/${pid}/${key}`)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ flex: 1 }} />
-        <div className="rail-section">
-          <button className="ghost" style={{ width: '100%' }} onClick={() => navigate('/')}>
-            ← All projects
-          </button>
-        </div>
-      </nav>
-
-      <div className="main">
-        <header className="topbar">
-          <span className="kicker">{surface}</span>
-          {activeHat && (
-            <span className="badge" style={{ borderColor: 'var(--accent-dim)' }}>
-              wearing: {hats.find((h) => h.key === activeHat)?.label}
+          <div className="rail-section kicker">Roles</div>
+          <div className="list">
+            {roles.map((role) => (
               <button
-                className="ghost"
-                style={{ padding: '0 0 0 8px', fontSize: 11 }}
-                onClick={() => pickHat(null)}
+                key={role.key}
+                className={`hat ${activeRole === role.key ? 'active' : ''}`}
+                onClick={() => pickRole(role.key)}
+                title={role.description}
               >
-                ✕
+                <span className="hat-glyph">{role.glyph}</span>
+                <span className="hat-label">{role.label}</span>
+                <span className={`dot ${role.status}`} />
               </button>
-            </span>
-          )}
-          <span className="spacer" />
-          {stats && (
-            <>
-              <span className="badge">{stats.nodes} nodes</span>
-              <span
-                className="badge"
-                style={stats.brokenLinks ? { color: 'var(--fail)', borderColor: 'var(--fail)' } : {}}
+            ))}
+          </div>
+
+          <div className="rail-section kicker">Surfaces</div>
+          <div className="list">
+            {SURFACES.map(([key, label]) => (
+              <button
+                key={key}
+                className={`list-item ${surface === key ? 'active' : ''}`}
+                onClick={() => navigate(`/p/${pid}/${key}`)}
               >
-                {stats.brokenLinks} broken links
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ flex: 1 }} />
+          <div className="rail-section">
+            <button className="ghost" style={{ width: '100%' }} onClick={() => navigate('/')}>
+              ← All projects
+            </button>
+          </div>
+        </nav>
+
+        <div className="main">
+          <header className="topbar">
+            <span className="kicker">{surface}</span>
+            {activeRole && (
+              <span className="badge" style={{ borderColor: 'var(--accent-dim)' }}>
+                acting as: {roles.find((r) => r.key === activeRole)?.label}
+                <button
+                  className="ghost"
+                  style={{ padding: '0 0 0 8px', fontSize: 11 }}
+                  onClick={() => pickRole(null)}
+                >
+                  ✕
+                </button>
               </span>
-              <span className="badge">${stats.spentToday.toFixed(2)} today</span>
-            </>
-          )}
-          <span className="badge">{store}</span>
-        </header>
+            )}
+            <span className="spacer" />
+            <Palette pid={pid} />
+            {stats && (
+              <>
+                <span className="badge">{stats.objects} pages</span>
+                <span className="badge">{stats.assets} images</span>
+                <span
+                  className="badge"
+                  style={stats.brokenLinks ? { color: 'var(--fail)', borderColor: 'var(--fail)' } : {}}
+                  title="References that point at something not written yet — usually a to-do"
+                >
+                  {stats.brokenLinks} unwritten
+                </span>
+                <span className="badge">${stats.spentToday.toFixed(2)} today</span>
+              </>
+            )}
+            <span className="badge">{store}</span>
+          </header>
 
-        <div className="content">
-          {surface === 'board' && <BoardModule pid={pid} data={data} />}
-          {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
-          {surface === 'art' && <ArtModule pid={pid} data={data} />}
-          {surface === 'hats' && <HatsModule pid={pid} data={data} />}
-          {!['board', 'wiki', 'art', 'hats'].includes(surface) && (
-            <EmptyState
-              title="No such surface"
-              what="That module is not installed in this project."
-              cli={`gamestack module add ${surface}`}
-            />
-          )}
+          <div className="content">
+            {surface === 'board' && <BoardModule pid={pid} data={data} />}
+            {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
+            {surface === 'art' && <ArtModule pid={pid} data={data} />}
+            {surface === 'schema' && <SchemaModule pid={pid} data={data} />}
+            {surface === 'roles' && <RolesModule pid={pid} data={data} />}
+            {!SURFACES.some(([key]) => key === surface) && (
+              <EmptyState
+                title="No such surface"
+                what="That module is not installed in this project."
+                cli={`gamestack module add ${surface}`}
+              />
+            )}
+          </div>
+
+          <CrewStrip pid={pid} roles={roles} onTake={reload} activeRole={activeRole} onHold={pickRole} />
         </div>
-
-        <CrewStrip pid={pid} hats={hats} onTake={reload} activeHat={activeHat} onWear={pickHat} />
       </div>
-    </div>
+    </RefProvider>
   )
 }
 
 function CrewStrip({
   pid,
-  hats,
+  roles,
   onTake,
-  activeHat,
-  onWear,
+  activeRole,
+  onHold,
 }: {
   pid: string
-  hats: Hat[]
+  roles: Role[]
   onTake: () => void
-  activeHat: string | null
-  onWear: (key: string) => void
+  activeRole: string | null
+  onHold: (key: string) => void
 }) {
   const { attempt, toast } = useUi()
 
   const take = async (key: string) => {
     // No confirmation. The promise of a control surface over an agentic process
     // is that a human can seize the wheel instantly; a modal breaks that promise.
-    const hat = await attempt(() => api.takeHat(pid, key))
-    if (hat) {
-      toast(`You are wearing the ${hat.label} hat`)
-      onWear(key)
+    const role = await attempt(() => api.takeRole(pid, key))
+    if (role) {
+      toast(`You now hold the ${role.label} role`)
+      onHold(key)
       onTake()
     }
   }
 
   return (
     <div className="crew">
-      {hats.map((hat) => (
+      {roles.map((role) => (
         <button
-          key={hat.key}
+          key={role.key}
           className="crew-item"
-          onClick={() => void take(hat.key)}
+          onClick={() => void take(role.key)}
           title={
-            hat.holderType === 'unassigned'
-              ? `Take the ${hat.label} hat`
-              : `Take the ${hat.label} hat from ${hat.holderRef}`
+            role.holderType === 'unassigned'
+              ? `Take the ${role.label} role`
+              : `Take the ${role.label} role from ${role.holderRef}`
           }
-          style={activeHat === hat.key ? { color: 'var(--ink)', background: 'var(--panel)' } : {}}
+          style={activeRole === role.key ? { color: 'var(--ink)', background: 'var(--panel)' } : {}}
         >
-          <span className={`dot ${hat.status}`} />
-          <span>{hat.glyph}</span>
-          <span style={{ fontSize: 12 }}>{hat.label}</span>
+          <span className={`dot ${role.status}`} />
+          <span>{role.glyph}</span>
+          <span style={{ fontSize: 12 }}>{role.label}</span>
           <span className="mono muted">
-            {hat.holderType === 'unassigned' ? 'free' : (hat.holderRef ?? hat.holderType)}
+            {role.holderType === 'unassigned' ? 'free' : (role.holderRef ?? role.holderType)}
           </span>
-          {hat.spentToday > 0 && (
-            <span className="mono muted">${hat.spentToday.toFixed(2)}</span>
-          )}
+          {role.spentToday > 0 && <span className="mono muted">${role.spentToday.toFixed(2)}</span>}
         </button>
       ))}
     </div>

@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "tsx --tsconfig ../../tsconfig.json watch src/server.ts",
+    "dev": "tsx watch --tsconfig ../../tsconfig.json src/server.ts",
     "start": "tsx --tsconfig ../../tsconfig.json src/server.ts",
     "build": "node build.mjs"
   },

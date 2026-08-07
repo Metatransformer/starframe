@@ -20,13 +20,13 @@ export class Activity {
   actor!: string
 
   @Column({ type: 'text', nullable: true })
-  hatKey!: string | null
+  roleKey!: string | null
 
   /** `node.create`, `node.update`, `card.claim`, `prompt.compose`, `scope.denied`. */
   @Column({ type: 'text' })
   action!: string
 
-  /** The node ref, card id or prompt id that was acted on. */
+  /** The object ref, card id or prompt id that was acted on. */
   @Column({ type: 'text', nullable: true })
   target!: string | null
 

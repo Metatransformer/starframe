@@ -7,8 +7,8 @@ interface TemplateSummary {
   key: string
   label: string
   description: string
-  kinds: number
-  hats: string[]
+  types: number
+  roles: string[]
 }
 
 export function ProjectPicker() {
@@ -46,7 +46,7 @@ export function ProjectPicker() {
       <div className="kicker">GameStack</div>
       <h1>Projects</h1>
       <p className="dim" style={{ marginTop: 0 }}>
-        A project is a graph, a set of hats and a board. Everything else is a module you
+        A project is a graph, a set of roles and a board. Everything else is a module you
         install or leave out. <span className="badge">{store}</span>
       </p>
 
@@ -77,14 +77,14 @@ export function ProjectPicker() {
             <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
               {chosen.description}
               <br />
-              {chosen.kinds} kinds · {chosen.hats.length} hats
+              {chosen.types} types · {chosen.roles.length} roles
             </p>
           )}
           <button className="primary" onClick={() => void create()} disabled={!name.trim()}>
             Create project
           </button>
           <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-            A template only seeds kinds, hats and columns. None of it is fixed — the kernel
+            A template only seeds types, roles and columns. None of it is fixed — the kernel
             has no opinion about what a game is made of.
           </p>
         </div>

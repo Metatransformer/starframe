@@ -11,7 +11,8 @@ export type PromptStatus = 'draft' | 'queued' | 'generated' | 'accepted' | 'reje
  * that stores only the text stops being useful in week three.
  */
 @Entity({ name: 'prompts' })
-@Index(['projectId', 'nodeRef'])
+@Index(['projectId', 'objectRef'])
+@Index(['projectId', 'slug'], { unique: true })
 export class Prompt {
   @PrimaryColumn({ type: 'text' })
   id!: string
@@ -20,9 +21,13 @@ export class Prompt {
   @Column({ type: 'text' })
   projectId!: string
 
-  /** The node this art is FOR. The link back into the graph. */
+  /** The link target: `prompt:aldric-concept`. Unique per project, stable. */
+  @Column({ type: 'text', default: '' })
+  slug!: string
+
+  /** The object this art is FOR. The link back into the graph. */
   @Column({ type: 'text', nullable: true })
-  nodeRef!: string | null
+  objectRef!: string | null
 
   @Column({ type: 'text' })
   title!: string
@@ -31,7 +36,7 @@ export class Prompt {
   @Column({ type: 'text', default: '' })
   subject!: string
 
-  /** Ref to a `style-guide` node, so a style change re-composes its children. */
+  /** Ref to an object with the `style-source` trait. Editing it re-composes every prompt that cites it. */
   @Column({ type: 'text', nullable: true })
   styleRef!: string | null
 
@@ -47,7 +52,7 @@ export class Prompt {
   @Column({ type: 'text', default: '' })
   negative!: string
 
-  /** Node refs used as image references. Provenance for the generator call. */
+  /** Object refs used as image references. Provenance for the generator call. */
   @Column({ type: 'simple-json' })
   referenceRefs!: string[]
 
@@ -64,9 +69,9 @@ export class Prompt {
   @Column({ type: 'real', default: 0 })
   costUsd!: number
 
-  /** Which hat composed it. Attribution for the ledger and the audit. */
+  /** Which role composed it. Attribution for the ledger and the audit. */
   @Column({ type: 'text', default: 'art-director' })
-  hatKey!: string
+  roleKey!: string
 
   @Column({ type: 'text' })
   createdAt!: string
