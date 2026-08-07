@@ -1,5 +1,5 @@
 {
-  "name": "@gamestack/api",
+  "name": "@starframe/api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,13 +9,13 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "tsx --tsconfig ../../tsconfig.json watch src/server.ts",
+    "dev": "tsx watch --tsconfig ../../tsconfig.json src/server.ts",
     "start": "tsx --tsconfig ../../tsconfig.json src/server.ts",
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@gamestack/core": "workspace:*",
-    "@gamestack/db": "workspace:*",
+    "@starframe/core": "workspace:*",
+    "@starframe/db": "workspace:*",
     "better-sqlite3": "^11.8.1",
     "cors": "^2.8.5",
     "express": "^5.0.1",

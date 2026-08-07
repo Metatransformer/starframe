@@ -58,7 +58,7 @@ export function WikiModule({ pid, data }: { pid: string; data: WorkspaceData }) 
       <EmptyState
         title="This hat owns no kinds yet"
         what="Kinds are declared, not built in. Add one and it appears here with its own fields, its own list and its own editor."
-        cli="gamestack kind add tower --hat mechanics"
+        cli="starframe kind add tower --hat mechanics"
       />
     )
   }
@@ -120,7 +120,7 @@ export function WikiModule({ pid, data }: { pid: string; data: WorkspaceData }) 
           <EmptyState
             title="Nothing selected"
             what="Pick something on the left, or start a new entry. Every entry is a node: it has an id, a kind, declared fields and links to other nodes."
-            cli="gamestack node new character 'Aldric the Grey'"
+            cli="starframe node new character 'Aldric the Grey'"
             action={
               <button className="primary" onClick={() => setCreating(true)}>
                 New entry

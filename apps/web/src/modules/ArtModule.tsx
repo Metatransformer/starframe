@@ -122,7 +122,7 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
           <EmptyState
             title="No prompt open"
             what="A prompt here is not a saved string. It is a subject bound to a node, a style bound to a style guide, and shot and lighting on top. Change the style guide and every prompt that cites it updates."
-            cli="gamestack prompt new --node character:main/aldric-the-grey"
+            cli="starframe prompt new --node character:main/aldric-the-grey"
             action={
               nodes.length === 0 ? (
                 <span className="muted">Write something in the wiki first.</span>

@@ -1,4 +1,4 @@
-import { nowIso, type Hat, type HatStatus, type HolderType } from '@gamestack/db'
+import { nowIso, type Hat, type HatStatus, type HolderType } from '@starframe/db'
 import { notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 import type { Actor } from './scope.js'

@@ -4,11 +4,11 @@ lane: engineering
 reviewed: 2026-08-07
 revised: 2026-08-07
 review_provenance: self-administered
-depends_on: gamestack-framework.md
+depends_on: starframe-framework.md
 ---
-# Engineering Plan: GameStack
+# Engineering Plan: Starframe
 
-Companion to `gamestack-framework.md`. That document decided **what** and **why**.
+Companion to `starframe-framework.md`. That document decided **what** and **why**.
 This one decides **how**.
 
 Revised 2026-08-07 against eight user corrections: YAML over JSON, a flat-file
@@ -60,7 +60,7 @@ packages/
   index/            derived index build + query planner + watcher
   plugin-host/      manifest validation · compute runner · UI loader · licence · hats
   plugin-sdk/       types + helpers plugin authors import. No implementation.
-  cli/              the `gamestack` binary
+  cli/              the `starframe` binary
   mcp/              MCP server: query + mutate + board + hats
   conformance/      fixture project + assertion runner + level definitions
   py/               pip package: generated JSON Schemas + compute-plugin envelope
@@ -111,7 +111,7 @@ validate against the same definitions. Two hand-maintained schemas drift within 
 
 | What | Format |
 |---|---|
-| `gamestack.yml`, kinds, hats, predicates, board columns, module manifests | **YAML** |
+| `starframe.yml`, kinds, hats, predicates, board columns, module manifests | **YAML** |
 | Prose nodes (wiki pages, docs, GDD) | **Markdown + YAML frontmatter** |
 | Bulk numeric payloads (heightmaps, meshes, point sets, 50k-vertex geometry) | **compact sidecar**, referenced by path |
 | Derived index | SQLite (never hand-edited, never committed) |
@@ -129,7 +129,7 @@ all mechanical:
 1. **Parse against the schema, not against YAML's guesses.** zod coerces per the kind's
    declared field type, so a field declared `string` is a string regardless of what the
    YAML core schema thought.
-2. **`gamestack validate` warns on ambiguous unquoted scalars** in any field whose
+2. **`starframe validate` warns on ambiguous unquoted scalars** in any field whose
    declared type is string. One warning, with the fix.
 3. **Everything we write, we quote.** Ids are always quoted on write-back. Round-trip
    through our writer normalizes; hand-edits are accepted as-is and normalized on next
@@ -194,7 +194,7 @@ resides_in:
     since: { type: integer, optional: true }
 ```
 
-`gamestack validate` checks every edge against its predicate: domain, range, cardinality,
+`starframe validate` checks every edge against its predicate: domain, range, cardinality,
 attribute types, dangling references. An edge whose predicate is undeclared is an error,
 not a shrug. **Inverses are computed by swapping columns at query time, never stored**, so
 there is no forward/reverse consistency problem to have a bug in.
@@ -278,15 +278,15 @@ update. That is not the hot path: agents read hundreds of times per write, and e
 of those reads is already a database query. **You do not pay for text on reads.**
 
 `sqlite` mode exists because "everything must be text in git" is itself an opinion, and
-the framework is not supposed to have opinions about how people work. `gamestack export
---files` and `gamestack import --files` move between modes losslessly, and the conformance
+the framework is not supposed to have opinions about how people work. `starframe export
+--files` and `starframe import --files` move between modes losslessly, and the conformance
 suite asserts the round-trip.
 
 ### Index invariants (`files` mode)
 
 1. Every row carries `src_file`, `src_hash`, `indexed_at`.
 2. Writes go store-first, then index. **Never index-first.**
-3. `gamestack doctor --verify-index` rehashes every source and reports drift.
+3. `starframe doctor --verify-index` rehashes every source and reports drift.
 4. The studio does an mtime sweep at boot and rebuilds anything stale before serving.
 5. A missing or corrupt index is a rebuild, never an error the user sees.
 
@@ -301,7 +301,7 @@ the concrete reason an in-memory map was never viable.
 Concurrent agent writes are the intended operating mode, so this is a core protocol.
 
 ```
-  acquire   O_EXCL create .gamestack/locks/<urlencoded-id>.lock
+  acquire   O_EXCL create .starframe/locks/<urlencoded-id>.lock
             body: { holder, hat, pid, acquiredAt, ttlSeconds: 900 }
   read      node + src_hash
   write     temp → fsync → rename()      (atomic on POSIX; a transaction in sql modes)
@@ -404,8 +404,8 @@ Every module must satisfy all five:
    never touches anything it did not create.
 5. **No cross-module imports.** Cross-module behaviour goes through kinds and edges.
 
-`gamestack init --modules board` gives a project with a kanban, no wiki, no levels, and
-nothing broken. `gamestack module add wiki` later brings the wiki in and existing cards
+`starframe init --modules board` gives a project with a kanban, no wiki, no levels, and
+nothing broken. `starframe module add wiki` later brings the wiki in and existing cards
 keep working.
 
 This is what "take and leave parts" costs to actually mean: five rules and a CI job per
@@ -542,7 +542,7 @@ a failing validator, and an unknown future field that must survive round-trip.
 Plus a fifth, added by E-6: **store round-trip.** `files → sqlite → postgres → files`
 produces an identical graph. If that ever fails, the three-mode promise is a lie.
 
-`gamestack conform --reader <cmd>` verifies a third party's claim. The suite doubles as
+`starframe conform --reader <cmd>` verifies a third party's claim. The suite doubles as
 plugin-author documentation: a spec nobody reads is a spec, a spec you run is a contract.
 
 **Never assert on generated prose.** Assert on schema validity, validator verdicts, link
@@ -575,7 +575,7 @@ extracted anything.
 
 | # | Milestone | Extracts | Valenfeld proof | Deletes |
 |---|---|---|---|---|
-| **M0** | kernel + store(files) + index + cli | — (new) | `gamestack validate` runs green over `data/world` | nothing yet |
+| **M0** | kernel + store(files) + index + cli | — (new) | `starframe validate` runs green over `data/world` | nothing yet |
 | **M1** | studio shell + module host + hats | — (new) | shell boots with zero modules; hats declared and enforced | — |
 | **M2** | wiki module + editor | `lore.ts`, `data.ts`, `whereUsed.ts`, wiki routes | the Valenfeld wiki is served and edited in the studio | art-studio wiki routes |
 | **M3** | plugin host, both classes | — (new) | an existing Python tool runs as a compute plugin | the bespoke invocation path |
@@ -609,7 +609,7 @@ Semver on the convention, independent of package versions.
 
 Readers **refuse** a major above their own, naming both versions and the upgrade command.
 Readers **accept** a minor above their own, warn once, and preserve unknown fields verbatim
-(E-3). `gamestack migrate` is one-directional, writes a backup first, and refuses on a
+(E-3). `starframe migrate` is one-directional, writes a backup first, and refuses on a
 dirty tree. There is no downgrade path and there will not be one — downgrade migrations
 are where data loss lives.
 

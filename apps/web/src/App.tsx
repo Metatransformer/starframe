@@ -195,7 +195,7 @@ function Workspace() {
             <EmptyState
               title="No such surface"
               what="That module is not installed in this project."
-              cli={`gamestack module add ${surface}`}
+              cli={`starframe module add ${surface}`}
             />
           )}
         </div>

@@ -2,7 +2,7 @@ node_modules/
 dist/
 build/
 out/
-.gamestack/
+.starframe/
 *.db
 *.db-shm
 *.db-wal

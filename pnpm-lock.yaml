@@ -66,10 +66,10 @@ importers:
 
   packages/api:
     dependencies:
-      '@gamestack/core':
+      '@starframe/core':
         specifier: workspace:*
         version: link:../core
-      '@gamestack/db':
+      '@starframe/db':
         specifier: workspace:*
         version: link:../db
       better-sqlite3:
@@ -106,7 +106,7 @@ importers:
 
   packages/core:
     dependencies:
-      '@gamestack/db':
+      '@starframe/db':
         specifier: workspace:*
         version: link:../db
       typeorm:

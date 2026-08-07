@@ -25,8 +25,8 @@ const staticDir = isDev
 let handle = null
 
 async function boot() {
-  process.env.GAMESTACK_DB = path.join(app.getPath('userData'), 'gamestack.db')
-  process.env.GAMESTACK_STATIC = staticDir
+  process.env.STARFRAME_DB = path.join(app.getPath('userData'), 'starframe.db')
+  process.env.STARFRAME_STATIC = staticDir
   process.env.PORT = '0' // let the OS pick, so two copies never collide
 
   const { startServer } = await import(`file://${apiEntry}`)
@@ -51,7 +51,7 @@ async function boot() {
 }
 
 app.whenReady().then(boot).catch((err) => {
-  console.error('failed to start GameStack:', err)
+  console.error('failed to start Starframe:', err)
   app.quit()
 })
 

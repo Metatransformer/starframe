@@ -1,4 +1,4 @@
-import type { Hat, HatScope } from '@gamestack/db'
+import type { Hat, HatScope } from '@starframe/db'
 import { forbidden, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 

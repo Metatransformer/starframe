@@ -13,7 +13,7 @@ import {
   Prompt,
   describeStore,
   type StoreConfig,
-} from '@gamestack/db'
+} from '@starframe/db'
 import type { DataSource, Repository } from 'typeorm'
 
 export interface Ctx {
@@ -53,7 +53,7 @@ export async function createContext(config: StoreConfig): Promise<Ctx> {
 }
 
 /** Errors that map to a specific HTTP status rather than a 500. */
-export class GameStackError extends Error {
+export class StarframeError extends Error {
   constructor(
     message: string,
     readonly code: string,
@@ -61,18 +61,18 @@ export class GameStackError extends Error {
     readonly detail: Record<string, unknown> = {},
   ) {
     super(message)
-    this.name = 'GameStackError'
+    this.name = 'StarframeError'
   }
 }
 
-export const notFound = (what: string): GameStackError =>
-  new GameStackError(`${what} not found`, 'not_found', 404)
+export const notFound = (what: string): StarframeError =>
+  new StarframeError(`${what} not found`, 'not_found', 404)
 
-export const badRequest = (msg: string, detail: Record<string, unknown> = {}): GameStackError =>
-  new GameStackError(msg, 'bad_request', 400, detail)
+export const badRequest = (msg: string, detail: Record<string, unknown> = {}): StarframeError =>
+  new StarframeError(msg, 'bad_request', 400, detail)
 
-export const conflict = (msg: string, detail: Record<string, unknown> = {}): GameStackError =>
-  new GameStackError(msg, 'conflict', 409, detail)
+export const conflict = (msg: string, detail: Record<string, unknown> = {}): StarframeError =>
+  new StarframeError(msg, 'conflict', 409, detail)
 
-export const forbidden = (msg: string, detail: Record<string, unknown> = {}): GameStackError =>
-  new GameStackError(msg, 'scope_denied', 403, detail)
+export const forbidden = (msg: string, detail: Record<string, unknown> = {}): StarframeError =>
+  new StarframeError(msg, 'scope_denied', 403, detail)

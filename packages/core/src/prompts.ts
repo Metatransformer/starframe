@@ -1,4 +1,4 @@
-import { newId, nowIso, type Prompt } from '@gamestack/db'
+import { newId, nowIso, type Prompt } from '@starframe/db'
 import { badRequest, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 import { getNode, stripLinks } from './graph.js'

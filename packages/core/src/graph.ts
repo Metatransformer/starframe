@@ -1,4 +1,4 @@
-import { newId, nowIso, slugify, type Edge, type GraphNode } from '@gamestack/db'
+import { newId, nowIso, slugify, type Edge, type GraphNode } from '@starframe/db'
 import { In, Like } from 'typeorm'
 import { badRequest, conflict, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'

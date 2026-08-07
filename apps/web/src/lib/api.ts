@@ -167,10 +167,10 @@ export const setActingAs = (next: ActingAs): void => {
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
-    'x-gamestack-actor': acting.actor,
+    'x-starframe-actor': acting.actor,
   }
-  if (acting.hat) headers['x-gamestack-hat'] = acting.hat
-  if (acting.card) headers['x-gamestack-card'] = acting.card
+  if (acting.hat) headers['x-starframe-hat'] = acting.hat
+  if (acting.card) headers['x-starframe-card'] = acting.card
 
   const res = await fetch(`/api${path}`, { ...init, headers: { ...headers, ...init.headers } })
   if (res.status === 204) return undefined as T
