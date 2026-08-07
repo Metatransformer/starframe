@@ -283,9 +283,9 @@ export const setActingAs = (next: ActingAs): void => {
 export const actingAs = (): ActingAs => acting
 
 function authHeaders(): Record<string, string> {
-  const headers: Record<string, string> = { 'x-gamestack-actor': acting.actor }
-  if (acting.role) headers['x-gamestack-role'] = acting.role
-  if (acting.card) headers['x-gamestack-card'] = acting.card
+  const headers: Record<string, string> = { 'x-starframe-actor': acting.actor }
+  if (acting.role) headers['x-starframe-role'] = acting.role
+  if (acting.card) headers['x-starframe-card'] = acting.card
   return headers
 }
 

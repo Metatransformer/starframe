@@ -1,5 +1,5 @@
 import {
-  GameStackError,
+  StarframeError,
   SCHEMA_VERSION,
   TEMPLATES,
   TRAITS,
@@ -58,7 +58,7 @@ import {
   type Actor,
   type Ctx,
   type RefEntity,
-} from '@gamestack/core'
+} from '@starframe/core'
 import cors from 'cors'
 import express, { type NextFunction, type Request, type Response } from 'express'
 
@@ -70,9 +70,9 @@ import express, { type NextFunction, type Request, type Response } from 'express
  * so there is deliberately no way to call a mutation without one.
  */
 function actorFrom(req: Request): Actor {
-  const id = String(req.header('x-gamestack-actor') ?? 'human:local')
-  const role = req.header('x-gamestack-role')
-  const card = req.header('x-gamestack-card')
+  const id = String(req.header('x-starframe-actor') ?? 'human:local')
+  const role = req.header('x-starframe-role')
+  const card = req.header('x-starframe-card')
   return { id, roleKey: role ? String(role) : null, cardId: card ? String(card) : null }
 }
 
@@ -473,7 +473,7 @@ export function createApp(ctx: Ctx): express.Express {
   app.use('/api', r)
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof GameStackError) {
+    if (err instanceof StarframeError) {
       res.status(err.status).json({ error: err.message, code: err.code, ...err.detail })
       return
     }

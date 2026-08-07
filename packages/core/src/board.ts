@@ -1,4 +1,4 @@
-import { newId, nowIso, type Card } from '@gamestack/db'
+import { newId, nowIso, type Card } from '@starframe/db'
 import { badRequest, conflict, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 import { normalizeRef, resolveRefs } from './refs.js'

@@ -1,4 +1,4 @@
-import { newId, nowIso, type TypeField } from '@gamestack/db'
+import { newId, nowIso, type TypeField } from '@starframe/db'
 import type { Ctx } from './context.js'
 import { defaultScope } from './scope.js'
 

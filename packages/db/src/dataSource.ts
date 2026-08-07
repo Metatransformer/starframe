@@ -50,17 +50,17 @@ export function storeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): StoreC
   // open two different databases and the app looks like it lost your data.
   // Electron overrides this with its userData path; deploys override with
   // DATABASE_URL.
-  const file = env.GAMESTACK_DB
-    ? resolve(env.GAMESTACK_DB)
-    : join(homedir(), '.gamestack', 'gamestack.db')
+  const file = env.STARFRAME_DB
+    ? resolve(env.STARFRAME_DB)
+    : join(homedir(), '.starframe', 'starframe.db')
   return { driver: 'sqlite', file }
 }
 
 /** Where uploaded and generated art lives. Sibling of the database, same logic. */
 export function assetRootFromEnv(env: NodeJS.ProcessEnv = process.env): string {
-  return env.GAMESTACK_ASSETS
-    ? resolve(env.GAMESTACK_ASSETS)
-    : join(homedir(), '.gamestack', 'assets')
+  return env.STARFRAME_ASSETS
+    ? resolve(env.STARFRAME_ASSETS)
+    : join(homedir(), '.starframe', 'assets')
 }
 
 export function createDataSource(config: StoreConfig): DataSource {
@@ -70,7 +70,7 @@ export function createDataSource(config: StoreConfig): DataSource {
     // a version ships, synchronize goes off and migrations take over — a
     // synchronize against someone else's project is how you destroy their work.
     synchronize: true,
-    logging: process.env.GAMESTACK_SQL_LOG === '1',
+    logging: process.env.STARFRAME_SQL_LOG === '1',
   } as const
 
   if (config.driver === 'postgres') {

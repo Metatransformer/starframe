@@ -1,5 +1,5 @@
 {
-  "name": "@gamestack/api",
+  "name": "@starframe/api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,8 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "@gamestack/core": "workspace:*",
-    "@gamestack/db": "workspace:*",
+    "@starframe/core": "workspace:*",
+    "@starframe/db": "workspace:*",
     "better-sqlite3": "^11.8.1",
     "cors": "^2.8.5",
     "express": "^5.0.1",

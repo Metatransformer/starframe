@@ -1,4 +1,4 @@
-import { newId, nowIso } from '@gamestack/db'
+import { newId, nowIso } from '@starframe/db'
 import type { Ctx } from './context.js'
 
 export interface ActivityInput {

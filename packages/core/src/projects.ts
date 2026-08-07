@@ -1,4 +1,4 @@
-import { newId, nowIso, type Project } from '@gamestack/db'
+import { newId, nowIso, type Project } from '@starframe/db'
 import { badRequest, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 import { brokenLinks } from './objects.js'

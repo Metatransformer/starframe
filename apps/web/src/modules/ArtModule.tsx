@@ -169,7 +169,7 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
             <EmptyState
               title="No art yet"
               what="Drop images anywhere on this panel, or on a wiki page to bind them to it directly. An image bound to a page becomes that page's cover art and shows in every preview of it across the app."
-              cli="gamestack asset add ./concept.png --for character:main/aldric"
+              cli="starframe asset add ./concept.png --for character:main/aldric"
             />
           ) : (
             <div className="gallery">
@@ -224,7 +224,7 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
               <EmptyState
                 title="No prompt open"
                 what="A prompt here is not a saved string. It is a subject bound to a page, a style bound to a page that declares art direction, and shot and lighting on top. Change the style and every prompt that cites it re-composes."
-                cli="gamestack prompt new --for character:main/aldric-the-grey"
+                cli="starframe prompt new --for character:main/aldric-the-grey"
                 action={
                   objects.length === 0 ? (
                     <span className="muted">Write something in the wiki first.</span>

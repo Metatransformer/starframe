@@ -7,7 +7,7 @@ import {
   type Link,
   type ObjectType,
   type Prompt,
-} from '@gamestack/db'
+} from '@starframe/db'
 import { In, Like } from 'typeorm'
 import { badRequest, conflict, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'

@@ -1,5 +1,5 @@
 import { In } from 'typeorm'
-import { slugify, type GameObject } from '@gamestack/db'
+import { slugify, type GameObject } from '@starframe/db'
 import type { Ctx } from './context.js'
 
 /**

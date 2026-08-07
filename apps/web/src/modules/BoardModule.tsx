@@ -92,7 +92,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
       <EmptyState
         title="No columns declared"
         what="A board's columns are project data, not a fixed workflow. Declare the ones your team actually uses."
-        cli="gamestack board columns backlog ready doing review done"
+        cli="starframe board columns backlog ready doing review done"
       />
     )
   }
@@ -125,7 +125,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
         <EmptyState
           title="Nothing on the board"
           what="Cards are how a human and a fleet of agents share one queue. Each names the role allowed to do it, so an agent is never offered work it could not legally perform."
-          cli="gamestack card new 'Concept the waterfront' --role art-director --budget 2.50"
+          cli="starframe card new 'Concept the waterfront' --role art-director --budget 2.50"
         />
       )}
 

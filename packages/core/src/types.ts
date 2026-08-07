@@ -5,7 +5,7 @@ import {
   type ObjectType,
   type Relation,
   type TypeField,
-} from '@gamestack/db'
+} from '@starframe/db'
 import { badRequest, conflict, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 import { isReservedScheme, parseRef, RESERVED_SCHEMES } from './refs.js'
@@ -29,7 +29,7 @@ const KEY_RE = /^[a-z][a-z0-9-]*$/
  * Re-exported so the API and the schema editor can explain each trait without
  * either of them importing the DB package directly.
  */
-export { TRAITS } from '@gamestack/db'
+export { TRAITS } from '@starframe/db'
 
 export const FIELD_TYPES: TypeField['type'][] = [
   'string',

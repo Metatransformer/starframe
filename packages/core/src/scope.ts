@@ -1,4 +1,4 @@
-import type { Role, RoleScope } from '@gamestack/db'
+import type { Role, RoleScope } from '@starframe/db'
 import { forbidden, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 

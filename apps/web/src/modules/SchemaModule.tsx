@@ -108,7 +108,7 @@ export function SchemaModule({ pid, data }: { pid: string; data: WorkspaceData }
           <EmptyState
             title="Define what kinds of things exist"
             what="A type is the shape of a page: its fields, its starting template, the capabilities it declares, and which roles may write it. Every project starts from a template and diverges from there — that divergence is the point."
-            cli="gamestack type new vehicle"
+            cli="starframe type new vehicle"
             action={<button className="primary" onClick={() => void create()}>New type</button>}
           />
         ) : (

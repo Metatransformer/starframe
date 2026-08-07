@@ -43,7 +43,7 @@ export function ProjectPicker() {
 
   return (
     <div className="content" style={{ maxWidth: 940, margin: '0 auto', paddingTop: 48 }}>
-      <div className="kicker">GameStack</div>
+      <div className="kicker">Starframe</div>
       <h1>Projects</h1>
       <p className="dim" style={{ marginTop: 0 }}>
         A project is a graph, a set of roles and a board. Everything else is a module you
@@ -95,7 +95,7 @@ export function ProjectPicker() {
             <EmptyState
               title="No projects yet"
               what="Create one on the left, or import an existing game so an agent can plug its data in."
-              cli="gamestack init my-game --template rpg-world"
+              cli="starframe init my-game --template rpg-world"
             />
           ) : (
             <div className="panel" style={{ padding: 0 }}>

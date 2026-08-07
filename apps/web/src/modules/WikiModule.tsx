@@ -131,7 +131,7 @@ export function WikiModule({ pid, data }: { pid: string; data: WorkspaceData }) 
           <EmptyState
             title="Pick a page"
             what="Every page here has an address. Reference one from anywhere — another page, a card, a prompt — with [[its ref]], and the link works in both directions."
-            cli="gamestack wiki new character 'Aldric'"
+            cli="starframe wiki new character 'Aldric'"
           />
         )}
         {ref && loading && !context && <p className="dim">Loading…</p>}

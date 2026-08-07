@@ -1,6 +1,6 @@
 import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
-import { newId, nowIso, type Asset, type AssetCategory } from '@gamestack/db'
+import { newId, nowIso, type Asset, type AssetCategory } from '@starframe/db'
 import { badRequest, notFound, tooLarge, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
 import { uniqueSlug } from './refs.js'

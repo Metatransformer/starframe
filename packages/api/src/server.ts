@@ -1,5 +1,5 @@
-import { storeConfigFromEnv, type StoreConfig } from '@gamestack/db'
-import { createContext } from '@gamestack/core'
+import { storeConfigFromEnv, type StoreConfig } from '@starframe/db'
+import { createContext } from '@starframe/core'
 import express from 'express'
 import { existsSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
@@ -32,7 +32,7 @@ export async function startServer(
 
   // In dev this is absent and Vite serves the SPA. In Electron and in the cloud
   // the built SPA is served from here, so there is only ever one origin.
-  const staticDir = opts.staticDir ?? process.env.GAMESTACK_STATIC
+  const staticDir = opts.staticDir ?? process.env.STARFRAME_STATIC
   if (staticDir && existsSync(staticDir)) {
     const dir = resolve(staticDir)
     app.use(express.static(dir))
@@ -68,7 +68,7 @@ const isDirectRun =
 if (isDirectRun) {
   startServer()
     .then((handle) => {
-      console.log(`gamestack api  ${handle.url}`)
+      console.log(`starframe api  ${handle.url}`)
       console.log(`store          ${handle.store}`)
     })
     .catch((err) => {
