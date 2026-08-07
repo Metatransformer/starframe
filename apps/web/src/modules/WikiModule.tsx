@@ -2,6 +2,30 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { WorkspaceData } from '../App.js'
 import { api, type GraphNode, type Kind, type NodeContext } from '../lib/api.js'
 import { EmptyState, relativeTime, useUi } from '../lib/ui.js'
+import { Cartridge } from '@/components/cartridge'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+
+const NONE = '__none__'
+
+const rowClass = (active: boolean) =>
+  cn(
+    'w-full justify-start gap-2 px-2 font-normal',
+    'data-[active]:bg-accent data-[active]:text-foreground',
+    !active && 'text-muted-foreground',
+  )
 
 /**
  * The wiki. Renders whatever kinds the project declares — it knows nothing about
@@ -64,42 +88,50 @@ export function WikiModule({ pid, data }: { pid: string; data: WorkspaceData }) 
   }
 
   return (
-    <div className="grid3">
-      <div className="stack">
-        <input
+    <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_280px]">
+      <div className="flex min-w-0 flex-col gap-3">
+        <Input
+          size="sm"
           placeholder="Search titles…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         {visibleKinds.map((kind) => (
-          <div key={kind.key}>
-            <div className="kicker" style={{ padding: '2px 9px 4px' }}>
-              {kind.glyph} {kind.labelPlural} ({byKind.get(kind.key)?.length ?? 0})
+          <div key={kind.key} className="flex flex-col gap-1">
+            <div className="kicker flex items-center gap-1.5 px-2 py-1">
+              <Cartridge name={kind.key} glyph={kind.glyph} size={12} />
+              {kind.labelPlural} ({byKind.get(kind.key)?.length ?? 0})
             </div>
-            <div className="list">
-              {(byKind.get(kind.key) ?? []).map((node) => (
-                <button
-                  key={node.ref}
-                  className={`list-item ${selected === node.ref ? 'active' : ''}`}
-                  onClick={() => setSelected(node.ref)}
-                >
-                  <span style={{ flex: 1 }}>{node.title}</span>
-                  {node.actor.startsWith('agent:') && (
-                    <span className="tag" title={`written by ${node.actor}`}>
-                      ai
-                    </span>
-                  )}
-                </button>
-              ))}
-              <button className="list-item muted" onClick={() => setCreating(true)}>
-                + New {kind.label.toLowerCase()}
-              </button>
-            </div>
+            {(byKind.get(kind.key) ?? []).map((node) => (
+              <Button
+                key={node.ref}
+                variant="ghost"
+                size="sm"
+                data-active={selected === node.ref || undefined}
+                className={rowClass(selected === node.ref)}
+                onClick={() => setSelected(node.ref)}
+              >
+                <span className="min-w-0 flex-1 truncate text-left">{node.title}</span>
+                {node.actor.startsWith('agent:') && (
+                  <Badge variant="secondary" title={`written by ${node.actor}`}>
+                    ai
+                  </Badge>
+                )}
+              </Button>
+            ))}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start px-2 font-normal text-subtle-foreground"
+              onClick={() => setCreating(true)}
+            >
+              + New {kind.label.toLowerCase()}
+            </Button>
           </div>
         ))}
       </div>
 
-      <div className="stack">
+      <div className="min-w-0">
         {creating && (
           <NewNodeForm
             kinds={visibleKinds}
@@ -122,9 +154,9 @@ export function WikiModule({ pid, data }: { pid: string; data: WorkspaceData }) 
             what="Pick something on the left, or start a new entry. Every entry is a node: it has an id, a kind, declared fields and links to other nodes."
             cli="starframe node new character 'Aldric the Grey'"
             action={
-              <button className="primary" onClick={() => setCreating(true)}>
+              <Button size="sm" onClick={() => setCreating(true)}>
                 New entry
-              </button>
+              </Button>
             }
           />
         )}
@@ -150,7 +182,9 @@ export function WikiModule({ pid, data }: { pid: string; data: WorkspaceData }) 
         )}
       </div>
 
-      <div className="stack">{ctx && <ContextPanel ctx={ctx} onNavigate={setSelected} />}</div>
+      <div className="flex min-w-0 flex-col gap-3">
+        {ctx && <ContextPanel ctx={ctx} onNavigate={setSelected} />}
+      </div>
     </div>
   )
 }
@@ -167,36 +201,46 @@ function NewNodeForm({
   const [kindKey, setKindKey] = useState(kinds[0]?.key ?? '')
   const [title, setTitle] = useState('')
   return (
-    <div className="panel stack arrive">
-      <h2>New entry</h2>
-      <div className="field">
-        <label>Kind</label>
-        <select value={kindKey} onChange={(e) => setKindKey(e.target.value)}>
-          {kinds.map((k) => (
-            <option key={k.key} value={k.key}>
-              {k.label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
-        <label>Title</label>
-        <input
-          autoFocus
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && title.trim() && onCreate(kindKey, title)}
-        />
-      </div>
-      <div className="row">
-        <button className="primary" disabled={!title.trim()} onClick={() => onCreate(kindKey, title)}>
-          Create
-        </button>
-        <button className="ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </div>
+    <Card className="arrive">
+      <CardHeader>
+        <CardTitle>New entry</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <Label className="text-[13px]">Kind</Label>
+          <Select value={kindKey} onValueChange={setKindKey}>
+            <SelectTrigger size="sm" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {kinds.map((k) => (
+                <SelectItem key={k.key} value={k.key}>
+                  {k.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label className="text-[13px]">Title</Label>
+          <Input
+            size="sm"
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && title.trim() && onCreate(kindKey, title)}
+          />
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" disabled={!title.trim()} onClick={() => onCreate(kindKey, title)}>
+            Create
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -253,92 +297,122 @@ function NodeEditor({
   }
 
   return (
-    <div className="panel stack arrive">
-      <div className="row">
-        <span className="kicker">{kind?.label ?? node.kindKey}</span>
-        <span className="spacer" style={{ flex: 1 }} />
-        <span className="mono muted">rev {node.revision}</span>
-        <span className="mono muted">{relativeTime(node.updatedAt)}</span>
-      </div>
-
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        style={{ fontSize: 19, fontWeight: 600, padding: '7px 9px' }}
-      />
-      <div className="mono muted">{node.ref}</div>
-
-      {kind && kind.fields.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          {kind.fields.map((f) => (
-            <div className="field" key={f.key}>
-              <label>{f.label}</label>
-              {f.type === 'select' ? (
-                <select
-                  value={String(fields[f.key] ?? '')}
-                  onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
-                >
-                  <option value="">—</option>
-                  {(f.options ?? []).map((o) => (
-                    <option key={o} value={o}>
-                      {o}
-                    </option>
-                  ))}
-                </select>
-              ) : f.type === 'text' ? (
-                <textarea
-                  rows={2}
-                  value={String(fields[f.key] ?? '')}
-                  onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
-                />
-              ) : (
-                <input
-                  value={String(fields[f.key] ?? '')}
-                  onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
-                />
-              )}
-            </div>
-          ))}
+    <Card className="arrive">
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex items-center gap-2">
+          <Cartridge name={node.kindKey} glyph={kind?.glyph} size={13} />
+          <span className="kicker">{kind?.label ?? node.kindKey}</span>
+          <span className="flex-1" />
+          <span className="tabular font-mono text-[11px] text-subtle-foreground">
+            rev {node.revision}
+          </span>
+          <span className="font-mono text-[11px] text-subtle-foreground">
+            {relativeTime(node.updatedAt)}
+          </span>
         </div>
-      )}
 
-      <div className="row">
-        <span className="kicker">Body</span>
-        <span style={{ flex: 1 }} />
-        <button className="ghost" onClick={() => setEditing((v) => !v)}>
-          {editing ? 'Preview' : 'Edit'}
-        </button>
-      </div>
-
-      {editing ? (
-        <textarea
-          rows={16}
-          value={body}
-          autoFocus
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="Write. Use [[kind:namespace/slug]] to link — backlinks appear on the right automatically."
-          style={{ fontFamily: 'var(--serif)', fontSize: 15, lineHeight: 1.7 }}
+        <Input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          className="h-auto py-1.5 font-display text-[19px] font-semibold md:text-[19px]"
         />
-      ) : (
-        <div className="prose" onDoubleClick={() => setEditing(true)}>
-          {body ? (
-            <Prose body={body} known={new Set(ctx.outgoing.filter((o) => o.target).map((o) => o.edge.object))} onNavigate={onNavigate} />
-          ) : (
-            <span className="muted">Empty. Double-click to write.</span>
-          )}
-        </div>
-      )}
+        <div className="-mt-2 font-mono text-[11px] text-subtle-foreground">{node.ref}</div>
 
-      <div className="row">
-        <button className="primary" disabled={!dirty && editing === false} onClick={() => void save()}>
-          Save
-        </button>
-        <span style={{ flex: 1 }} />
-        <button className="ghost" onClick={() => void remove()}>
-          Delete
-        </button>
-      </div>
-    </div>
+        {kind && kind.fields.length > 0 && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {kind.fields.map((f) => (
+              <div className="flex flex-col gap-1.5" key={f.key}>
+                <Label className="text-[13px] text-muted-foreground">{f.label}</Label>
+                {f.type === 'select' ? (
+                  <Select
+                    value={String(fields[f.key] ?? '') || NONE}
+                    onValueChange={(v) =>
+                      setFields({ ...fields, [f.key]: v === NONE ? '' : v })
+                    }
+                  >
+                    <SelectTrigger size="sm" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>—</SelectItem>
+                      {(f.options ?? []).map((o) => (
+                        <SelectItem key={o} value={o}>
+                          {o}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : f.type === 'text' ? (
+                  <Textarea
+                    rows={2}
+                    className="text-[13px]"
+                    value={String(fields[f.key] ?? '')}
+                    onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
+                  />
+                ) : (
+                  <Input
+                    size="sm"
+                    value={String(fields[f.key] ?? '')}
+                    onChange={(e) => setFields({ ...fields, [f.key]: e.target.value })}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <span className="kicker">Body</span>
+          <span className="flex-1" />
+          <Button
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground"
+            onClick={() => setEditing((v) => !v)}
+          >
+            {editing ? 'Preview' : 'Edit'}
+          </Button>
+        </div>
+
+        {editing ? (
+          <Textarea
+            rows={16}
+            value={body}
+            autoFocus
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Write. Use [[kind:namespace/slug]] to link — backlinks appear on the right automatically."
+            className="prose-node max-w-none md:text-[15.5px]"
+          />
+        ) : (
+          <div className="prose-node" onDoubleClick={() => setEditing(true)}>
+            {body ? (
+              <Prose
+                body={body}
+                known={new Set(ctx.outgoing.filter((o) => o.target).map((o) => o.edge.object))}
+                onNavigate={onNavigate}
+              />
+            ) : (
+              <span className="text-subtle-foreground">Empty. Double-click to write.</span>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <Button size="sm" disabled={!dirty && editing === false} onClick={() => void save()}>
+            Save
+          </Button>
+          <span className="flex-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground"
+            onClick={() => void remove()}
+          >
+            Delete
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -364,9 +438,15 @@ function Prose({
         return (
           <span
             key={i}
-            className={`wikilink ${broken ? 'broken' : ''}`}
+            role="link"
+            tabIndex={broken ? -1 : 0}
+            className={cn(
+              'cursor-pointer underline decoration-dotted underline-offset-2',
+              broken ? 'cursor-help text-[var(--fail)]' : 'text-primary',
+            )}
             title={broken ? `${ref} does not exist yet` : ref}
             onClick={() => !broken && onNavigate(ref)}
+            onKeyDown={(e) => e.key === 'Enter' && !broken && onNavigate(ref)}
           >
             {label}
           </span>
@@ -385,57 +465,84 @@ function ContextPanel({
 }) {
   return (
     <>
-      <div className="panel stack">
-        <h3>Linked from here</h3>
-        {ctx.outgoing.length === 0 && <span className="muted">Nothing yet.</span>}
-        {ctx.outgoing.map(({ edge, target }) => (
-          <button
-            key={edge.id}
-            className="list-item"
-            disabled={!target}
-            onClick={() => target && onNavigate(target.ref)}
-          >
-            <span className="mono muted" style={{ minWidth: 68 }}>
-              {edge.predicate}
-            </span>
-            <span style={{ color: target ? 'var(--accent)' : 'var(--fail)' }}>
-              {target?.title ?? `${edge.object} (missing)`}
-            </span>
-          </button>
-        ))}
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-[13px]">Linked from here</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-1">
+          {ctx.outgoing.length === 0 && (
+            <span className="text-[13px] text-subtle-foreground">Nothing yet.</span>
+          )}
+          {ctx.outgoing.map(({ edge, target }) => (
+            <Button
+              key={edge.id}
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start gap-2 px-2 font-normal"
+              disabled={!target}
+              onClick={() => target && onNavigate(target.ref)}
+            >
+              <span className="min-w-[68px] shrink-0 text-left font-mono text-[11px] text-subtle-foreground">
+                {edge.predicate}
+              </span>
+              <span
+                className={cn(
+                  'min-w-0 flex-1 truncate text-left',
+                  target ? 'text-primary' : 'text-[var(--fail)]',
+                )}
+              >
+                {target?.title ?? `${edge.object} (missing)`}
+              </span>
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
 
-      <div className="panel stack">
-        <h3>Backlinks</h3>
-        {ctx.incoming.length === 0 && <span className="muted">Nothing links here.</span>}
-        {ctx.incoming.map(({ edge, source }) => (
-          <button
-            key={edge.id}
-            className="list-item"
-            disabled={!source}
-            onClick={() => source && onNavigate(source.ref)}
-          >
-            <span className="mono muted" style={{ minWidth: 68 }}>
-              {edge.predicate}
-            </span>
-            <span style={{ color: 'var(--accent)' }}>{source?.title ?? edge.subject}</span>
-          </button>
-        ))}
-      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-[13px]">Backlinks</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-1">
+          {ctx.incoming.length === 0 && (
+            <span className="text-[13px] text-subtle-foreground">Nothing links here.</span>
+          )}
+          {ctx.incoming.map(({ edge, source }) => (
+            <Button
+              key={edge.id}
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start gap-2 px-2 font-normal"
+              disabled={!source}
+              onClick={() => source && onNavigate(source.ref)}
+            >
+              <span className="min-w-[68px] shrink-0 text-left font-mono text-[11px] text-subtle-foreground">
+                {edge.predicate}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-left text-primary">
+                {source?.title ?? edge.subject}
+              </span>
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
 
       {ctx.unresolved.length > 0 && (
-        <div className="panel stack">
-          <h3 style={{ color: 'var(--fail)' }}>Unresolved links</h3>
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-            These are referenced but do not exist. That is often a to-do list rather than a
-            mistake.
-          </p>
-          {ctx.unresolved.map((ref) => (
-            <div key={ref} className="mono" style={{ color: 'var(--fail)' }}>
-              {ref}
-            </div>
-          ))}
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-[13px] text-[var(--fail)]">Unresolved links</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-1">
+            <p className="m-0 text-xs text-muted-foreground">
+              These are referenced but do not exist. That is often a to-do list rather than a
+              mistake.
+            </p>
+            {ctx.unresolved.map((ref) => (
+              <div key={ref} className="font-mono text-xs text-[var(--fail)]">
+                {ref}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       )}
     </>
   )

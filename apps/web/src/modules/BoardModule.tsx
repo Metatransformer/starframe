@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { WorkspaceData } from '../App.js'
-import { api, type BoardColumn, type Card } from '../lib/api.js'
+import { api, type BoardColumn, type Card as CardRecord } from '../lib/api.js'
 import { EmptyState, useUi } from '../lib/ui.js'
+import { Cartridge } from '@/components/cartridge'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { cn } from '@/lib/utils'
+
+const ALL_HATS = '__all__'
 
 /**
  * The board. Where hats meet.
@@ -14,7 +29,7 @@ import { EmptyState, useUi } from '../lib/ui.js'
 export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData }) {
   const { attempt, toast } = useUi()
   const [columns, setColumns] = useState<BoardColumn[]>([])
-  const [cards, setCards] = useState<Card[]>([])
+  const [cards, setCards] = useState<CardRecord[]>([])
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
@@ -60,7 +75,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
     }
   }
 
-  const claim = async (card: Card) => {
+  const claim = async (card: CardRecord) => {
     const res = await attempt(() => api.claimCard(pid, card.id))
     if (res) {
       toast(`Claimed #${card.number}`)
@@ -71,9 +86,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
   const askNext = async (hat: string) => {
     const card = await attempt(() => api.nextCard(pid, hat))
     toast(
-      card
-        ? `Next for ${hat}: #${card.number} ${card.title}`
-        : `Nothing ready for ${hat}`,
+      card ? `Next for ${hat}: #${card.number} ${card.title}` : `Nothing ready for ${hat}`,
     )
   }
 
@@ -91,26 +104,35 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
   }
 
   return (
-    <div className="stack">
-      <div className="row">
-        <h1 style={{ margin: 0 }}>Board</h1>
-        <span className="spacer" style={{ flex: 1 }} />
-        <select
-          value={filterHat ?? ''}
-          onChange={(e) => setFilterHat(e.target.value || null)}
-          title="Swimlane by hat"
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex shrink-0 items-center gap-2">
+        <h1>Board</h1>
+        <span className="flex-1" />
+        <Select
+          value={filterHat ?? ALL_HATS}
+          onValueChange={(v) => setFilterHat(v === ALL_HATS ? null : v)}
         >
-          <option value="">All hats</option>
-          {data.hats.map((h) => (
-            <option key={h.key} value={h.key}>
-              {h.glyph} {h.label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger size="sm" className="w-[180px]" title="Swimlane by hat">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_HATS}>All hats</SelectItem>
+            {data.hats.map((h) => (
+              <SelectItem key={h.key} value={h.key}>
+                {h.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {filterHat && (
-          <button onClick={() => void askNext(filterHat)} title="The call an agent makes">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void askNext(filterHat)}
+            title="The call an agent makes"
+          >
             What is next for this hat?
-          </button>
+          </Button>
         )}
       </div>
 
@@ -122,7 +144,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
         />
       )}
 
-      <div className="board">
+      <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-1">
         {columns.map((col) => {
           const inColumn = visible
             .filter((c) => c.columnKey === col.key)
@@ -131,7 +153,10 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
           return (
             <div
               key={col.key}
-              className={`column ${over === col.key ? 'drop-target' : ''}`}
+              className={cn(
+                'flex w-[262px] shrink-0 flex-col rounded-md border border-border bg-card',
+                over === col.key && 'border-primary',
+              )}
               onDragOver={(e) => {
                 e.preventDefault()
                 setOver(col.key)
@@ -143,66 +168,83 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                 setDragging(null)
               }}
             >
-              <div className="column-head">
-                <div className="row" style={{ gap: 7 }}>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>{col.label}</span>
-                  <span className="muted mono">{inColumn.length}</span>
-                  {col.isReady === 1 && (
-                    <span className="tag" title="Agents may claim from here">
-                      claimable
-                    </span>
-                  )}
-                </div>
+              <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
+                <span className="text-[13px] font-semibold">{col.label}</span>
+                <span className="tabular font-mono text-[11px] text-subtle-foreground">
+                  {inColumn.length}
+                </span>
+                {col.isReady === 1 && (
+                  <Badge variant="secondary" title="Agents may claim from here">
+                    claimable
+                  </Badge>
+                )}
+                <span className="flex-1" />
                 {col.wipLimit > 0 && (
-                  <span className="mono" style={{ color: atLimit ? 'var(--fail)' : 'var(--ink-muted)' }}>
+                  <span
+                    className={cn(
+                      'tabular font-mono text-[11px]',
+                      atLimit ? 'text-[var(--fail)]' : 'text-subtle-foreground',
+                    )}
+                  >
                     wip {inColumn.length}/{col.wipLimit}
                   </span>
                 )}
               </div>
 
-              <div className="column-body">
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
                 {inColumn.map((card) => {
                   const hat = hatOf(card.hatKey)
                   const pct = card.budgetUsd > 0 ? (card.spentUsd / card.budgetUsd) * 100 : 0
                   return (
-                    <div
+                    <Card
                       key={card.id}
-                      className="card"
+                      className="cursor-grab gap-2 rounded-md border-border bg-background p-2.5 shadow-none active:cursor-grabbing"
                       draggable
                       onDragStart={() => setDragging(card.id)}
                       onDragEnd={() => setDragging(null)}
                     >
-                      <div className="card-title">
-                        <span className="mono muted">#{card.number}</span> {card.title}
+                      <div className="text-[13px] leading-snug">
+                        <span className="tabular font-mono text-subtle-foreground">
+                          #{card.number}
+                        </span>{' '}
+                        {card.title}
                       </div>
-                      <div className="card-meta">
-                        <span className="tag" title={hat?.description}>
-                          {hat?.glyph} {hat?.label ?? card.hatKey}
-                        </span>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="gap-1" title={hat?.description}>
+                          <Cartridge name={card.hatKey} glyph={hat?.glyph} size={11} />
+                          {hat?.label ?? card.hatKey}
+                        </Badge>
                         {card.claimedBy && (
-                          <span className="tag claimed" title={`held by ${card.claimedBy}`}>
+                          <Badge
+                            variant="outline"
+                            className="border-[var(--working)] text-[var(--working)]"
+                            title={`held by ${card.claimedBy}`}
+                          >
                             {card.claimedBy.replace(/^agent:/, '')}
-                          </span>
+                          </Badge>
                         )}
                         {card.refs.length > 0 && (
-                          <span className="tag" title={card.refs.join('\n')}>
+                          <Badge variant="secondary" title={card.refs.join('\n')}>
                             {card.refs.length} ref
-                          </span>
+                          </Badge>
                         )}
-                        <span style={{ flex: 1 }} />
+                        <span className="flex-1" />
                         {!card.claimedBy && col.isReady === 1 && (
-                          <button
-                            className="ghost"
-                            style={{ fontSize: 11, padding: '1px 5px' }}
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            className="text-muted-foreground"
                             onClick={() => void claim(card)}
                           >
                             claim
-                          </button>
+                          </Button>
                         )}
                         {card.claimedBy && (
-                          <button
-                            className="ghost"
-                            style={{ fontSize: 11, padding: '1px 5px' }}
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            className="text-muted-foreground"
                             onClick={() =>
                               void attempt(async () => {
                                 await api.releaseCard(pid, card.id)
@@ -211,25 +253,33 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                             }
                           >
                             release
-                          </button>
+                          </Button>
                         )}
                       </div>
+
                       {card.budgetUsd > 0 && (
-                        <div className="budget" title={`$${card.spentUsd} of $${card.budgetUsd}`}>
-                          <i
-                            className={pct > 100 ? 'over' : ''}
-                            style={{ width: `${Math.min(100, pct)}%` }}
+                        <div
+                          className="h-[3px] w-full overflow-hidden rounded-full bg-muted"
+                          title={`$${card.spentUsd} of $${card.budgetUsd}`}
+                        >
+                          <div
+                            className="h-full"
+                            style={{
+                              width: `${Math.min(100, pct)}%`,
+                              background: pct > 100 ? 'var(--fail)' : 'var(--muted-foreground)',
+                            }}
                           />
                         </div>
                       )}
-                    </div>
+                    </Card>
                   )
                 })}
 
                 {adding === col.key ? (
-                  <div className="stack" style={{ gap: 6 }}>
-                    <input
+                  <div className="flex flex-col gap-1.5">
+                    <Input
                       autoFocus
+                      size="sm"
                       placeholder="Card title"
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
@@ -238,30 +288,36 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                         if (e.key === 'Escape') setAdding(null)
                       }}
                     />
-                    <select value={hatKey} onChange={(e) => setHatKey(e.target.value)}>
-                      {data.hats.map((h) => (
-                        <option key={h.key} value={h.key}>
-                          {h.glyph} {h.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="row">
-                      <button className="primary" onClick={() => void add(col.key)}>
+                    <Select value={hatKey} onValueChange={setHatKey}>
+                      <SelectTrigger size="sm" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {data.hats.map((h) => (
+                          <SelectItem key={h.key} value={h.key}>
+                            {h.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <div className="flex gap-1.5">
+                      <Button size="sm" onClick={() => void add(col.key)}>
                         Add
-                      </button>
-                      <button className="ghost" onClick={() => setAdding(null)}>
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setAdding(null)}>
                         Cancel
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ) : (
-                  <button
-                    className="ghost"
-                    style={{ textAlign: 'left', fontSize: 12 }}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="justify-start px-2 font-normal text-subtle-foreground"
                     onClick={() => setAdding(col.key)}
                   >
                     + card
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>

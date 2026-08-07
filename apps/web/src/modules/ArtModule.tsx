@@ -2,9 +2,25 @@ import { useCallback, useEffect, useState } from 'react'
 import type { WorkspaceData } from '../App.js'
 import { api, type GraphNode, type Prompt } from '../lib/api.js'
 import { EmptyState, relativeTime, useUi } from '../lib/ui.js'
+import { Cartridge } from '@/components/cartridge'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+
+const NONE = '__none__'
 
 const SHOTS = [
-  '',
   'three-quarter portrait',
   'full body turnaround',
   'wide establishing shot',
@@ -14,7 +30,6 @@ const SHOTS = [
 ]
 
 const LIGHTING = [
-  '',
   'overcast window light',
   'low golden hour sun',
   'single hard key light',
@@ -81,43 +96,58 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
     }
   }
 
-  return (
-    <div className="grid3">
-      <div className="stack">
-        <div className="kicker" style={{ padding: '2px 0 2px' }}>
-          Prompts ({prompts.length})
-        </div>
-        <div className="list">
-          {prompts.map((p) => (
-            <button
-              key={p.id}
-              className={`list-item ${selected === p.id ? 'active' : ''}`}
-              onClick={() => setSelected(p.id)}
-            >
-              <span style={{ flex: 1 }}>{p.title}</span>
-              <span className="tag">{p.status}</span>
-            </button>
-          ))}
-        </div>
+  const rowClass = (isActive: boolean) =>
+    cn(
+      'w-full justify-start gap-2 px-2 font-normal',
+      'data-[active]:bg-accent data-[active]:text-foreground',
+      !isActive && 'text-muted-foreground',
+    )
 
-        <div className="kicker" style={{ marginTop: 8 }}>
-          Start from a node
-        </div>
-        <div className="list" style={{ maxHeight: 260, overflowY: 'auto' }}>
+  return (
+    <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_280px]">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="kicker py-1">Prompts ({prompts.length})</div>
+        {prompts.map((p) => (
+          <Button
+            key={p.id}
+            variant="ghost"
+            size="sm"
+            data-active={selected === p.id || undefined}
+            className={rowClass(selected === p.id)}
+            onClick={() => setSelected(p.id)}
+          >
+            <span className="min-w-0 flex-1 truncate text-left">{p.title}</span>
+            <Badge variant="secondary">{p.status}</Badge>
+          </Button>
+        ))}
+
+        <div className="kicker mt-3 py-1">Start from a node</div>
+        <div className="flex max-h-[260px] flex-col gap-1 overflow-y-auto">
           {nodes
             .filter((n) => n.kindKey !== 'style-guide')
             .slice(0, 40)
             .map((n) => (
-              <button key={n.ref} className="list-item" onClick={() => void create(n.ref)}>
-                <span style={{ flex: 1 }}>{n.title}</span>
-                <span className="mono muted">{n.kindKey}</span>
-              </button>
+              <Button
+                key={n.ref}
+                variant="ghost"
+                size="sm"
+                className={rowClass(false)}
+                onClick={() => void create(n.ref)}
+              >
+                <Cartridge name={n.kindKey} size={13} />
+                <span className="min-w-0 flex-1 truncate text-left">{n.title}</span>
+                <span className="font-mono text-[11px] text-subtle-foreground">
+                  {n.kindKey}
+                </span>
+              </Button>
             ))}
         </div>
-        <button onClick={() => void create(null)}>+ Blank prompt</button>
+        <Button variant="outline" size="sm" className="mt-2" onClick={() => void create(null)}>
+          + Blank prompt
+        </Button>
       </div>
 
-      <div className="stack">
+      <div className="min-w-0">
         {!active ? (
           <EmptyState
             title="No prompt open"
@@ -125,173 +155,217 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
             cli="starframe prompt new --node character:main/aldric-the-grey"
             action={
               nodes.length === 0 ? (
-                <span className="muted">Write something in the wiki first.</span>
+                <span className="text-[13px] text-subtle-foreground">
+                  Write something in the wiki first.
+                </span>
               ) : (
-                <button className="primary" onClick={() => void create(nodes[0]?.ref ?? null)}>
+                <Button size="sm" onClick={() => void create(nodes[0]?.ref ?? null)}>
                   Compose one from {nodes[0]?.title}
-                </button>
+                </Button>
               )
             }
           />
         ) : (
-          <div className="panel stack arrive">
-            <div className="row">
-              <span className="kicker">Prompt</span>
-              <span style={{ flex: 1 }} />
-              <span className="mono muted">{relativeTime(active.updatedAt)}</span>
-            </div>
+          <Card className="arrive">
+            <CardContent className="flex flex-col gap-4">
+              <div className="flex items-center gap-2">
+                <span className="kicker">Prompt</span>
+                <span className="flex-1" />
+                <span className="font-mono text-[11px] text-subtle-foreground">
+                  {relativeTime(active.updatedAt)}
+                </span>
+              </div>
 
-            <div className="field">
-              <label>Title</label>
-              <input
-                value={active.title}
-                onChange={(e) => void patch(active.id, { title: e.target.value })}
-              />
-            </div>
+              <Field label="Title">
+                <Input
+                  size="sm"
+                  value={active.title}
+                  onChange={(e) => void patch(active.id, { title: e.target.value })}
+                />
+              </Field>
 
-            <div className="field">
-              <label>Subject — seeded from the node, edit freely</label>
-              <textarea
-                rows={3}
-                value={active.subject}
-                onChange={(e) => void patch(active.id, { subject: e.target.value })}
-              />
-            </div>
+              <Field label="Subject — seeded from the node, edit freely">
+                <Textarea
+                  rows={3}
+                  className="text-[13px]"
+                  value={active.subject}
+                  onChange={(e) => void patch(active.id, { subject: e.target.value })}
+                />
+              </Field>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div className="field">
-                <label>Shot</label>
-                <select
-                  value={active.shot}
-                  onChange={(e) => void patch(active.id, { shot: e.target.value })}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Shot">
+                  <Picker
+                    value={active.shot}
+                    options={SHOTS}
+                    onChange={(v) => void patch(active.id, { shot: v })}
+                  />
+                </Field>
+                <Field label="Lighting">
+                  <Picker
+                    value={active.lighting}
+                    options={LIGHTING}
+                    onChange={(v) => void patch(active.id, { lighting: v })}
+                  />
+                </Field>
+              </div>
+
+              <Field label="Style guide — the link that makes this re-composable">
+                <Select
+                  value={active.styleRef ?? NONE}
+                  onValueChange={(v) =>
+                    void patch(active.id, { styleRef: v === NONE ? null : v })
+                  }
                 >
-                  {SHOTS.map((s) => (
-                    <option key={s} value={s}>
-                      {s || '—'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label>Lighting</label>
-                <select
-                  value={active.lighting}
-                  onChange={(e) => void patch(active.id, { lighting: e.target.value })}
+                  <SelectTrigger size="sm" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>none</SelectItem>
+                    {styles.map((s) => (
+                      <SelectItem key={s.ref} value={s.ref}>
+                        {s.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field label="Extra detail">
+                <Input
+                  size="sm"
+                  value={active.detail}
+                  onChange={(e) => void patch(active.id, { detail: e.target.value })}
+                />
+              </Field>
+
+              <Field label="Composed — this is what a generator receives">
+                <div className="rounded-md border border-border bg-background p-2.5 font-mono text-[12.5px] leading-relaxed">
+                  {active.composed || (
+                    <span className="text-subtle-foreground">nothing yet</span>
+                  )}
+                </div>
+              </Field>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(active.composed)
+                    toast('Copied')
+                  }}
                 >
-                  {LIGHTING.map((s) => (
-                    <option key={s} value={s}>
-                      {s || '—'}
-                    </option>
-                  ))}
-                </select>
+                  Copy prompt
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-muted-foreground"
+                  onClick={() =>
+                    void attempt(async () => {
+                      await api.deletePrompt(pid, active.id)
+                      setSelected(null)
+                      load()
+                    })
+                  }
+                >
+                  Delete
+                </Button>
+                <span className="flex-1" />
+                <span className="text-xs text-subtle-foreground">
+                  Generation is a compute plugin — the host holds the keys, not this screen.
+                </span>
               </div>
-            </div>
-
-            <div className="field">
-              <label>Style guide — the link that makes this re-composable</label>
-              <select
-                value={active.styleRef ?? ''}
-                onChange={(e) => void patch(active.id, { styleRef: e.target.value || null })}
-              >
-                <option value="">none</option>
-                {styles.map((s) => (
-                  <option key={s.ref} value={s.ref}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label>Extra detail</label>
-              <input
-                value={active.detail}
-                onChange={(e) => void patch(active.id, { detail: e.target.value })}
-              />
-            </div>
-
-            <div className="field">
-              <label>Composed — this is what a generator receives</label>
-              <div
-                className="mono"
-                style={{
-                  background: 'var(--bg)',
-                  border: '1px solid var(--line)',
-                  padding: 10,
-                  lineHeight: 1.6,
-                  fontSize: 12.5,
-                }}
-              >
-                {active.composed || <span className="muted">nothing yet</span>}
-              </div>
-            </div>
-
-            <div className="row">
-              <button
-                onClick={() => {
-                  void navigator.clipboard.writeText(active.composed)
-                  toast('Copied')
-                }}
-              >
-                Copy prompt
-              </button>
-              <button
-                className="ghost"
-                onClick={() =>
-                  void attempt(async () => {
-                    await api.deletePrompt(pid, active.id)
-                    setSelected(null)
-                    load()
-                  })
-                }
-              >
-                Delete
-              </button>
-              <span style={{ flex: 1 }} />
-              <span className="muted" style={{ fontSize: 12 }}>
-                Generation is a compute plugin — the host holds the keys, not this screen.
-              </span>
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         )}
       </div>
 
-      <div className="stack">
-        <div className="panel stack">
-          <h3>Style guides</h3>
-          {styles.length === 0 && (
-            <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-              None yet. Make a <span className="mono">style-guide</span> node in the wiki and
-              put the art direction in its Directive field.
-            </p>
-          )}
-          {styles.map((s) => (
-            <div key={s.ref} className="stack" style={{ gap: 4 }}>
-              <div className="row">
-                <strong style={{ flex: 1, fontSize: 13 }}>{s.title}</strong>
-                <button className="ghost" onClick={() => void recompose(s.ref)}>
-                  Re-compose
-                </button>
+      <div className="flex min-w-0 flex-col gap-3">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-[13px]">Style guides</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            {styles.length === 0 && (
+              <p className="m-0 text-[12.5px] text-subtle-foreground">
+                None yet. Make a <span className="font-mono">style-guide</span> node in the
+                wiki and put the art direction in its Directive field.
+              </p>
+            )}
+            {styles.map((s) => (
+              <div key={s.ref} className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <strong className="min-w-0 flex-1 truncate text-[13px]">{s.title}</strong>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="text-muted-foreground"
+                    onClick={() => void recompose(s.ref)}
+                  >
+                    Re-compose
+                  </Button>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {String(s.fields.directive ?? '').slice(0, 150) || '(no directive set)'}
+                </div>
+                <div className="tabular font-mono text-[11px] text-subtle-foreground">
+                  {prompts.filter((p) => p.styleRef === s.ref).length} prompts cite this
+                </div>
               </div>
-              <div className="muted" style={{ fontSize: 12 }}>
-                {String(s.fields.directive ?? '').slice(0, 150) || '(no directive set)'}
-              </div>
-              <div className="mono muted" style={{ fontSize: 11 }}>
-                {prompts.filter((p) => p.styleRef === s.ref).length} prompts cite this
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </CardContent>
+        </Card>
 
-        <div className="panel stack">
-          <h3>Hats</h3>
-          <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
-            Prompts are written by the {data.hats.find((h) => h.key === 'art-director')?.label ??
-              'art director'}{' '}
-            hat. That hat can write assets and prompts, and cannot touch story or systems.
-          </p>
-        </div>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-[13px]">Hats</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="m-0 text-[12.5px] text-muted-foreground">
+              Prompts are written by the{' '}
+              {data.hats.find((h) => h.key === 'art-director')?.label ?? 'art director'} hat.
+              That hat can write assets and prompts, and cannot touch story or systems.
+            </p>
+          </CardContent>
+        </Card>
       </div>
     </div>
+  )
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label className="text-[13px] text-muted-foreground">{label}</Label>
+      {children}
+    </div>
+  )
+}
+
+/** A select whose empty value is a real option rather than a blank row. */
+function Picker({
+  value,
+  options,
+  onChange,
+}: {
+  value: string
+  options: string[]
+  onChange: (v: string) => void
+}) {
+  return (
+    <Select value={value || NONE} onValueChange={(v) => onChange(v === NONE ? '' : v)}>
+      <SelectTrigger size="sm" className="w-full">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE}>—</SelectItem>
+        {options.map((s) => (
+          <SelectItem key={s} value={s}>
+            {s}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
