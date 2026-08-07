@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { Bot, ChevronLeft, X } from 'lucide-react'
 import { api, setActingAs, type Hat, type Kind, type Project, type Stats } from './lib/api.js'
-import { EmptyState, UiProvider, useUi } from './lib/ui.js'
+import { EmptyState, StatusDot, UiProvider, useUi } from './lib/ui.js'
 import { ProjectPicker } from './screens/ProjectPicker.js'
 import { Settings } from './screens/Settings.js'
 import { ChatPanel } from './panels/ChatPanel.js'
@@ -9,6 +10,12 @@ import { WikiModule } from './modules/WikiModule.js'
 import { ArtModule } from './modules/ArtModule.js'
 import { BoardModule } from './modules/BoardModule.js'
 import { HatsModule } from './modules/HatsModule.js'
+import { Cartridge } from '@/components/cartridge'
+import { StarMark } from '@/components/logo'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { cn } from '@/lib/utils'
 
 export function App() {
   return (
@@ -38,6 +45,13 @@ const HAT_SURFACE: Record<string, string> = {
 }
 
 const surfaceForHat = (key: string): string => HAT_SURFACE[key] ?? 'wiki'
+
+const SURFACES: Array<[string, string, string]> = [
+  ['board', 'Board', 'producer'],
+  ['wiki', 'Wiki', 'doc'],
+  ['art', 'Art Studio', 'art-director'],
+  ['hats', 'Crew & Scopes', 'character'],
+]
 
 export interface WorkspaceData {
   project: Project
@@ -98,101 +112,140 @@ function Workspace() {
 
   if (loading || !project) {
     return (
-      <div className="content">
-        <p className="dim">Loading…</p>
-      </div>
+      <div className="p-4 text-[13px] text-muted-foreground">Loading…</div>
     )
   }
 
   const data: WorkspaceData = { project, kinds, hats, stats, activeHat, reload }
 
   return (
-    <div className="app">
-      <nav className="rail">
-        <div className="rail-head">
-          <div className="rail-title">{project.name}</div>
-          <div className="kicker" style={{ marginTop: 3 }}>
-            {project.template ?? 'blank'}
+    <div className="grid h-full grid-cols-[228px_minmax(0,1fr)_auto] overflow-hidden">
+      <nav className="flex min-h-0 flex-col gap-1 overflow-y-auto border-r border-border bg-card px-2 py-3">
+        <div className="flex items-center gap-2 px-2 pb-2">
+          <StarMark size={18} frame={false} />
+          <div className="min-w-0">
+            <div className="truncate text-[13px] font-medium leading-tight">
+              {project.name}
+            </div>
+            <div className="kicker mt-1">{project.template ?? 'blank'}</div>
           </div>
         </div>
 
-        <div className="rail-section kicker">Hats</div>
-        <div className="list">
-          {hats.map((hat) => (
-            <button
-              key={hat.key}
-              className={`hat ${activeHat === hat.key ? 'active' : ''}`}
-              onClick={() => pickHat(hat.key)}
-              title={hat.description}
-            >
-              <span className="hat-glyph">{hat.glyph}</span>
-              <span className="hat-label">{hat.label}</span>
-              <span className={`dot ${hat.status}`} />
-            </button>
-          ))}
-        </div>
+        <Separator className="my-1" />
 
-        <div className="rail-section kicker">Surfaces</div>
-        <div className="list">
-          {[
-            ['board', 'Board'],
-            ['wiki', 'Wiki'],
-            ['art', 'Art Studio'],
-            ['hats', 'Crew & Scopes'],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              className={`list-item ${surface === key ? 'active' : ''}`}
-              onClick={() => navigate(`/p/${pid}/${key}`)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <div className="kicker px-2 pt-2 pb-1.5">Hats</div>
+        {hats.map((hat) => (
+          <Button
+            key={hat.key}
+            variant="ghost"
+            size="sm"
+            data-active={activeHat === hat.key || undefined}
+            onClick={() => pickHat(hat.key)}
+            title={hat.description}
+            className={cn(
+              'w-full justify-start gap-2 px-2 font-normal',
+              'data-[active]:bg-accent data-[active]:text-foreground',
+            )}
+          >
+            <Cartridge
+              name={hat.key}
+              glyph={hat.glyph}
+              className={activeHat === hat.key ? 'text-primary' : 'text-muted-foreground'}
+            />
+            <span className="min-w-0 flex-1 truncate text-left">{hat.label}</span>
+            <StatusDot status={hat.status} title={`${hat.label}: ${hat.status}`} />
+          </Button>
+        ))}
 
-        <div style={{ flex: 1 }} />
-        <div className="rail-section stack" style={{ gap: 2 }}>
-          <button className="ghost" style={{ width: '100%', textAlign: 'left' }} onClick={() => navigate('/settings')}>
-            Agents &amp; keys
-          </button>
-          <button className="ghost" style={{ width: '100%', textAlign: 'left' }} onClick={() => navigate('/')}>
-            ← All projects
-          </button>
-        </div>
+        <div className="kicker px-2 pt-4 pb-1.5">Surfaces</div>
+        {SURFACES.map(([key, label, plate]) => (
+          <Button
+            key={key}
+            variant="ghost"
+            size="sm"
+            data-active={surface === key || undefined}
+            onClick={() => navigate(`/p/${pid}/${key}`)}
+            className={cn(
+              'w-full justify-start gap-2 px-2 font-normal',
+              'data-[active]:bg-accent data-[active]:text-foreground',
+            )}
+          >
+            <Cartridge
+              name={plate}
+              className={surface === key ? 'text-primary' : 'text-muted-foreground'}
+            />
+            <span className="flex-1 text-left">{label}</span>
+          </Button>
+        ))}
+
+        <div className="flex-1" />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start gap-2 px-2 font-normal text-muted-foreground"
+          onClick={() => navigate('/settings')}
+        >
+          <Bot className="size-3.5" />
+          Agents &amp; keys
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="w-full justify-start gap-2 px-2 font-normal text-muted-foreground"
+          onClick={() => navigate('/')}
+        >
+          <ChevronLeft className="size-3.5" />
+          All projects
+        </Button>
       </nav>
 
-      <div className="main">
-        <header className="topbar">
+      <div className="flex min-w-0 flex-col overflow-hidden">
+        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
           <span className="kicker">{surface}</span>
+
           {activeHat && (
-            <span className="badge" style={{ borderColor: 'var(--accent-dim)' }}>
-              wearing: {hats.find((h) => h.key === activeHat)?.label}
-              <button
-                className="ghost"
-                style={{ padding: '0 0 0 8px', fontSize: 11 }}
+            <Badge variant="outline" className="gap-1 border-primary/50 pr-1">
+              <span className="text-muted-foreground">wearing</span>
+              {hats.find((h) => h.key === activeHat)?.label}
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="size-4 rounded-sm"
+                aria-label="Take off hat"
                 onClick={() => pickHat(null)}
               >
-                ✕
-              </button>
-            </span>
+                <X />
+              </Button>
+            </Badge>
           )}
-          <span className="spacer" />
+
+          <span className="flex-1" />
+
           {stats && (
             <>
-              <span className="badge">{stats.nodes} nodes</span>
-              <span
-                className="badge"
-                style={stats.brokenLinks ? { color: 'var(--fail)', borderColor: 'var(--fail)' } : {}}
+              <Badge variant="outline" className="tabular font-mono">
+                {stats.nodes} nodes
+              </Badge>
+              <Badge
+                variant="outline"
+                className={cn(
+                  'tabular font-mono',
+                  stats.brokenLinks > 0 && 'border-[var(--fail)] text-[var(--fail)]',
+                )}
               >
                 {stats.brokenLinks} broken links
-              </span>
-              <span className="badge">${stats.spentToday.toFixed(2)} today</span>
+              </Badge>
+              <Badge variant="outline" className="tabular font-mono">
+                ${stats.spentToday.toFixed(2)} today
+              </Badge>
             </>
           )}
-          <span className="badge">{store}</span>
+          <Badge variant="outline" className="font-mono text-subtle-foreground">
+            {store}
+          </Badge>
         </header>
 
-        <div className="content">
+        <div className="min-h-0 flex-1 overflow-auto p-4">
           {surface === 'board' && <BoardModule pid={pid} data={data} />}
           {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
           {surface === 'art' && <ArtModule pid={pid} data={data} />}
@@ -247,29 +300,36 @@ function CrewStrip({
   }
 
   return (
-    <div className="crew">
+    <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-t border-border bg-card px-2 py-1.5">
       {hats.map((hat) => (
-        <button
+        <Button
           key={hat.key}
-          className="crew-item"
+          variant="ghost"
+          size="sm"
+          data-active={activeHat === hat.key || undefined}
           onClick={() => void take(hat.key)}
           title={
             hat.holderType === 'unassigned'
               ? `Take the ${hat.label} hat`
               : `Take the ${hat.label} hat from ${hat.holderRef}`
           }
-          style={activeHat === hat.key ? { color: 'var(--ink)', background: 'var(--panel)' } : {}}
+          className={cn(
+            'shrink-0 gap-2 px-2 font-normal text-muted-foreground',
+            'data-[active]:bg-accent data-[active]:text-foreground',
+          )}
         >
-          <span className={`dot ${hat.status}`} />
-          <span>{hat.glyph}</span>
-          <span style={{ fontSize: 12 }}>{hat.label}</span>
-          <span className="mono muted">
+          <StatusDot status={hat.status} />
+          <Cartridge name={hat.key} glyph={hat.glyph} size={14} />
+          <span className="text-[12px]">{hat.label}</span>
+          <span className="font-mono text-[11px] text-subtle-foreground">
             {hat.holderType === 'unassigned' ? 'free' : (hat.holderRef ?? hat.holderType)}
           </span>
           {hat.spentToday > 0 && (
-            <span className="mono muted">${hat.spentToday.toFixed(2)}</span>
+            <span className="tabular font-mono text-[11px] text-subtle-foreground">
+              ${hat.spentToday.toFixed(2)}
+            </span>
           )}
-        </button>
+        </Button>
       ))}
     </div>
   )

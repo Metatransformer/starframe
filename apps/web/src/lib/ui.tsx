@@ -1,10 +1,7 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react'
+import { toast as sonner } from 'sonner'
 import { ApiError } from './api.js'
-
-interface ToastState {
-  message: string
-  kind: 'info' | 'error'
-}
+import { Toaster } from '@/components/ui/sonner'
 
 interface UiContextValue {
   toast: (message: string, kind?: 'info' | 'error') => void
@@ -15,11 +12,9 @@ interface UiContextValue {
 const UiContext = createContext<UiContextValue | null>(null)
 
 export function UiProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<ToastState | null>(null)
-
   const toast = useCallback((message: string, kind: 'info' | 'error' = 'info') => {
-    setState({ message, kind })
-    window.setTimeout(() => setState(null), kind === 'error' ? 7000 : 3000)
+    if (kind === 'error') sonner.error(message, { duration: 7000 })
+    else sonner(message, { duration: 3000 })
   }, [])
 
   const attempt = useCallback(
@@ -35,8 +30,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
             : err instanceof Error
               ? err.message
               : 'something went wrong'
-        setState({ message, kind: 'error' })
-        window.setTimeout(() => setState(null), 7000)
+        sonner.error(message, { duration: 7000 })
         return undefined
       }
     },
@@ -48,11 +42,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
   return (
     <UiContext.Provider value={value}>
       {children}
-      {state && (
-        <div className={`toast arrive ${state.kind === 'error' ? 'error' : ''}`} role="status">
-          {state.message}
-        </div>
-      )}
+      {/* Cleared above the crew strip — a toast that covers the row of hats is
+          hiding the one control a human reaches for when an agent misbehaves. */}
+      <Toaster position="bottom-right" closeButton offset={{ bottom: 56, right: 16 }} />
     </UiContext.Provider>
   )
 }
@@ -90,17 +82,53 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="empty stack">
+    <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-border px-6 py-8">
       <h3>{title}</h3>
-      <p className="dim" style={{ margin: 0, maxWidth: '54ch' }}>
-        {what}
-      </p>
+      <p className="m-0 max-w-[54ch] text-[13px] text-muted-foreground">{what}</p>
       {action}
       {cli && (
-        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-          or from the terminal: <code>{cli}</code>
+        <p className="m-0 text-xs text-subtle-foreground">
+          or from the terminal:{' '}
+          <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-foreground">
+            {cli}
+          </code>
         </p>
       )}
     </div>
+  )
+}
+
+/**
+ * The four statuses, one meaning each. The accent is never one of them — see
+ * DESIGN.md → "The accent is never a status".
+ *
+ * A hat in `review` maps to --blocked, whose meaning is literally "waiting on a
+ * human". The old palette painted review with the accent; under this system
+ * that colour means "Starframe itself" and cannot also mean a machine state.
+ */
+const STATUS_COLOR: Record<string, string> = {
+  pass: 'var(--pass)',
+  done: 'var(--pass)',
+  approved: 'var(--pass)',
+  fail: 'var(--fail)',
+  rejected: 'var(--fail)',
+  error: 'var(--fail)',
+  working: 'var(--working)',
+  running: 'var(--working)',
+  blocked: 'var(--blocked)',
+  review: 'var(--blocked)',
+}
+
+/** Which statuses animate. Only one thing pulses: an agent actually running. */
+const ANIMATED = new Set(['working', 'running'])
+
+export function StatusDot({ status, title }: { status: string; title?: string }) {
+  return (
+    <span
+      className="status-dot"
+      data-status={ANIMATED.has(status) ? 'working' : status}
+      style={{ background: STATUS_COLOR[status] ?? 'var(--subtle-foreground)' }}
+      title={title ?? status}
+    />
   )
 }

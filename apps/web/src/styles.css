@@ -1,362 +1,355 @@
-@import '@fontsource/ibm-plex-sans/400.css';
-@import '@fontsource/ibm-plex-sans/500.css';
-@import '@fontsource/ibm-plex-sans/600.css';
-@import '@fontsource/ibm-plex-mono/400.css';
-@import '@fontsource/ibm-plex-serif/400.css';
-@import '@fontsource/ibm-plex-serif/400-italic.css';
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+/* Self-hosted. A desktop app that needs a CDN to render text is a desktop app
+   that breaks on a plane. See DESIGN.md → Typography. */
+@import '@fontsource-variable/gabarito';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/newsreader';
 
 /*
-  WORKBENCH — the studio's design system.
+  STARFRAME — the design system.
+  Source of truth is DESIGN.md at the repo root. This file is its implementation;
+  if the two disagree, DESIGN.md wins and this file is the bug.
 
-  Adapted from Valenfeld's "Gallery Vellum" rather than inherited from it. Two
-  deliberate departures:
+  One system, two registers, switched by [data-register] on <html>:
+    workbench — the studio. Dark, TRULY achromatic (R=G=B), dense, no illustration.
+    overworld — storefront, docs, public world explorer. Warm newsprint, loud.
 
-  1. The surround is TRULY ACHROMATIC — R=G=B exactly, not merely "cool". This
-     studio displays the user's concept art all day, and any tint in the surround
-     shifts the perceived hue of every thumbnail sitting on it. A gallery paints
-     its walls neutral for the same reason.
-  2. ONE accent hue, four semantic status hues, nothing else saturated. The only
-     saturated colour in the chrome should be the user's own content. That also
-     keeps status legible: if seven hats each had a colour, green would stop
-     meaning "passing".
-
-  Fonts are self-hosted (@fontsource) because a desktop app that needs a CDN to
-  render text is a desktop app that breaks on a plane.
+  Never two component libraries. The same shadcn primitives render in both.
 */
 
+/* Departure Mono is the retro accent voice and it is a bitmap face: it renders
+   at 11px or 22px ONLY, uppercase, smoothing off, and never inside the
+   workbench. Off those exact multiples it turns to mush. */
+@font-face {
+  font-family: 'Departure Mono';
+  src: url('/fonts/DepartureMono-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme inline {
+  --font-display: 'Gabarito Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, monospace;
+  --font-serif: 'Newsreader Variable', Georgia, serif;
+  --font-pixel: 'Departure Mono', ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Starframe additions on top of the shadcn contract. */
+  --color-border-strong: var(--border-strong);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-gold: var(--gold);
+  --color-gold-text: var(--gold-text);
+  --color-art-mat: var(--art-mat);
+  --color-pass: var(--pass);
+  --color-fail: var(--fail);
+  --color-working: var(--working);
+  --color-blocked: var(--blocked);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-xl: calc(var(--radius) + 6px);
+}
+
+/*
+  STATUS — four, one meaning each, identical in both registers.
+  The accent is NEVER a status. Gold means "Starframe itself": a link, a primary
+  action, the logo, an active tab, the live tile. It never means running,
+  passing, failing or blocked. That is why --working is cyan and not amber.
+*/
 :root {
-  --bg: #0a0a0a;
-  --bg2: #141414;
-  --panel: #1c1c1c;
-  --panel-hi: #242424;
-  --line: #262626;
-  --line-bright: #333333;
-
-  /* The ONLY surface the user's art may sit on. */
-  --art-mat: #1a1a1a;
-
-  --ink: #ededed;
-  --ink-dim: #a1a1a1;
-  --ink-muted: #737373;
-
-  /* Gold means STARFRAME ITSELF — a link, a primary action, an active tab. It is
-     never a status. "Gold = I can act on this, colour = the machine is telling
-     me something" is learnable in four seconds and must never break. */
-  --accent: #e8b54a;
-  --accent-dim: #8a6218;
-  --on-accent: #1a1305;
-
-  /* Four statuses, one meaning each. Working is cyan, NOT amber: a status colour
-     that collides with the brand accent stops meaning anything. */
   --pass: #4ade80;
   --fail: #f0564a;
-  --work: #4cb8e8;
+  --working: #4cb8e8;
   --blocked: #a78bfa;
-
-  --radius: 4px;
-  --sans: 'IBM Plex Sans', system-ui, sans-serif;
-  --mono: 'IBM Plex Mono', ui-monospace, monospace;
-  --serif: 'IBM Plex Serif', Georgia, serif;
+  --radius: 0.25rem;
 }
 
-* { box-sizing: border-box; }
+/* ---------------------------------------------------------------------------
+   WORKBENCH — the studio. Default register.
 
-html, body, #root { height: 100%; }
+   R = G = B exactly. Any tint in the surround shifts the perceived hue of every
+   thumbnail, render and viewport on screen. A gallery paints its walls neutral
+   for the same reason. Do not "warm this up".
+   --------------------------------------------------------------------------- */
+:root,
+[data-register='workbench'] {
+  --background: #0a0a0a;
+  --card: #141414;
+  --popover: #141414;
+  --muted: #1c1c1c;
+  --secondary: #1c1c1c;
+  --accent: #1c1c1c; /* shadcn --accent is the hover surface, NOT the brand */
+  --border: #262626;
+  --input: #262626;
+  --border-strong: #333333;
+  --art-mat: #1a1a1a;
 
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
+  --foreground: #ededed; /* 16.9:1 */
+  --card-foreground: #ededed;
+  --popover-foreground: #ededed;
+  --secondary-foreground: #ededed;
+  --accent-foreground: #ededed;
+  --muted-foreground: #a1a1a1; /*  7.7:1 */
+  --subtle-foreground: #737373; /*  4.2:1 — decorative / disabled ONLY */
+
+  --primary: #e8b54a; /* 10.5:1 */
+  --primary-foreground: #1a1305; /*  9.8:1 on primary */
+  --ring: #e8b54a;
+
+  --destructive: #f0564a;
+  --destructive-foreground: #1a0605;
+
+  --gold: #e8b54a;
+  --gold-text: #e8b54a; /* on dark, gold IS legible as text (10.5:1) */
+
+  color-scheme: dark;
 }
 
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
+/* ---------------------------------------------------------------------------
+   OVERWORLD — storefront, docs, public world explorer, showcase.
 
-button, input, textarea, select {
-  font-family: inherit;
-  font-size: inherit;
-  color: var(--ink);
-  background: var(--bg2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 6px 10px;
-}
-textarea { resize: vertical; }
-input:focus, textarea:focus, select:focus, button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-}
-button { cursor: pointer; }
-button:hover { border-color: var(--line-bright); background: var(--panel-hi); }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-button.primary:hover { filter: brightness(1.08); }
-button.ghost { background: transparent; border-color: transparent; color: var(--ink-dim); }
-button.ghost:hover { color: var(--ink); background: var(--panel-hi); }
-button:disabled { opacity: 0.4; cursor: not-allowed; }
+   Warm newsprint. Safe only because art still hangs on --art-mat, never on the
+   paper. Gold is 1.7:1 here, so it is a MARKER — a highlighter rule, a focus
+   ring, the live tile — and never text or a button fill. Use --gold-text
+   (#8A6218, 4.8:1) for links and small text.
+   --------------------------------------------------------------------------- */
+[data-register='overworld'] {
+  --background: #f4efe6; /* newsprint */
+  --card: #fffaf1; /* cream */
+  --popover: #fffaf1;
+  --muted: #e9e1d3;
+  --secondary: #e9e1d3;
+  --accent: #e9e1d3;
+  --border: #d8cdbb;
+  --input: #d8cdbb;
+  --border-strong: #b9ab93;
+  --rule: #171412;
+  --art-mat: #1a1a1a; /* art hangs on grey even here */
 
-.kicker {
-  font-size: 11px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
-  font-weight: 500;
-}
-.mono { font-family: var(--mono); font-size: 12px; }
-.dim { color: var(--ink-dim); }
-.muted { color: var(--ink-muted); }
+  --foreground: #171412; /* 16.0:1 — warm black, NEVER #000 */
+  --card-foreground: #171412;
+  --popover-foreground: #171412;
+  --secondary-foreground: #171412;
+  --accent-foreground: #171412;
+  --muted-foreground: #6b6156; /*  5.3:1 */
+  --subtle-foreground: #8a8075;
 
-/* ---- app frame ---- */
-/* Three columns: rail, work, agent. The agent column is `auto` so the panel and
-   its 32px collapsed stub both size themselves without the grid being told. */
-.app { display: grid; grid-template-columns: 216px minmax(0, 1fr) auto; height: 100%; }
+  --primary: #171412; /* the CTA is ink, not gold */
+  --primary-foreground: #fffaf1;
+  --ring: #e8b54a;
 
-.rail {
-  background: var(--bg2);
-  border-right: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-}
-.rail-head { padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
-.rail-title { font-weight: 600; letter-spacing: 0.02em; }
-.rail-section { padding: 12px 14px 4px; }
+  --destructive: #c4321f;
+  --destructive-foreground: #fffaf1;
 
-.hat {
-  display: grid;
-  grid-template-columns: 20px 1fr auto;
-  gap: 8px;
-  align-items: center;
-  width: 100%;
-  text-align: left;
-  padding: 7px 14px;
-  border: 0;
-  border-left: 2px solid transparent;
-  background: transparent;
-  color: var(--ink-dim);
-}
-.hat:hover { background: var(--panel); color: var(--ink); }
-.hat.active { background: var(--panel); color: var(--ink); border-left-color: var(--accent); }
-.hat-glyph { font-size: 15px; text-align: center; }
-.hat-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  --gold: #e8b54a; /* marker only — never text, never a fill */
+  --gold-text: #8a6218; /* 4.8:1 — links, small text, icons */
 
-.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-.dot.idle { background: var(--line-bright); }
-.dot.working { background: var(--work); }
-.dot.blocked { background: var(--blocked); }
-.dot.review { background: var(--blocked); }
-
-/* ---- main ---- */
-.main { display: flex; flex-direction: column; min-width: 0; }
-.topbar {
-  display: flex; align-items: center; gap: 14px;
-  padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--bg2);
-}
-.topbar .spacer { flex: 1; }
-.badge {
-  font-family: var(--mono); font-size: 11px; color: var(--ink-muted);
-  border: 1px solid var(--line); padding: 2px 7px;
-  /* Truncate rather than push. A badge carrying a long database path used to
-     widen the topbar until the content column had nothing left. */
-  max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  flex: 0 1 auto; min-width: 0;
-}
-.content { flex: 1; overflow: auto; padding: 20px 24px 40px; min-width: 0; }
-
-.panel { background: var(--panel); border: 1px solid var(--line); padding: 14px; }
-.stack { display: flex; flex-direction: column; gap: 12px; }
-.row { display: flex; gap: 10px; align-items: center; }
-.grid2 { display: grid; grid-template-columns: 260px 1fr; gap: 18px; align-items: start; }
-.grid3 { display: grid; grid-template-columns: 230px minmax(0,1fr) 280px; gap: 18px; align-items: start; }
-
-h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
-h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
-h3 { font-size: 13px; margin: 0 0 6px; font-weight: 600; }
-
-.list { display: flex; flex-direction: column; }
-.list-item {
-  display: flex; gap: 9px; align-items: baseline;
-  padding: 7px 9px; border: 0; border-left: 2px solid transparent;
-  background: transparent; text-align: left; color: var(--ink-dim); width: 100%;
-}
-.list-item:hover { background: var(--panel-hi); color: var(--ink); }
-.list-item.active { background: var(--panel-hi); color: var(--ink); border-left-color: var(--accent); }
-
-.empty { border: 1px dashed var(--line-bright); padding: 22px; }
-.empty h3 { color: var(--ink); }
-.empty code {
-  font-family: var(--mono); font-size: 12px; color: var(--accent);
-  background: var(--bg); padding: 1px 5px; border: 1px solid var(--line);
+  color-scheme: light;
 }
 
-.prose { font-family: var(--serif); font-size: 15.5px; line-height: 1.7; }
-.prose .wikilink { color: var(--accent); border-bottom: 1px solid var(--accent-dim); cursor: pointer; }
-.prose .wikilink.broken { color: var(--fail); border-bottom-style: dashed; }
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
 
-.field { display: flex; flex-direction: column; gap: 4px; }
-.field label { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-muted); }
-.field input, .field textarea, .field select { width: 100%; }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
 
-/* ---- board ---- */
-.board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding-bottom: 12px; }
-.column { flex: 0 0 262px; background: var(--panel); border: 1px solid var(--line); }
-.column-head {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 9px 11px; border-bottom: 1px solid var(--line);
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    margin: 0;
+    /* Workbench base is 14px; 13px is the workhorse UI size and lives on
+       controls, not on the document. */
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* Gabarito is the one element present in both registers, which is what makes
+     them read as one company. */
+  h1,
+  h2 {
+    @apply font-display;
+    letter-spacing: -0.01em;
+    margin: 0;
+    font-weight: 600;
+  }
+  h1 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  h2 {
+    font-size: 16px;
+    line-height: 1.3;
+  }
+  h3 {
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  /* Every number that stacks vertically aligns. Non-negotiable in a product
+     with a cost ledger. */
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  a {
+    color: var(--gold-text);
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+
+  /* One focus treatment everywhere, both registers: 2px gold, 2px offset.
+     shadcn ships a 3px translucent ring; the higher-specificity selector below
+     zeroes it so focus reads the same on a button, a link and a table row. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  [data-slot]:focus-visible {
+    --tw-ring-shadow: 0 0 #0000;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
-.column-body { padding: 9px; display: flex; flex-direction: column; gap: 8px; min-height: 70px; }
-.column.drop-target { border-color: var(--accent); }
 
-.card {
-  background: var(--bg2); border: 1px solid var(--line); padding: 9px 10px; cursor: grab;
-}
-.card:hover { border-color: var(--line-bright); }
-.card-title { font-size: 13px; margin-bottom: 6px; }
-.card-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.tag {
-  font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--ink-muted); border: 1px solid var(--line); padding: 1px 5px;
-}
-.tag.claimed { color: var(--work); border-color: var(--work); }
-.budget { height: 2px; background: var(--line); margin-top: 7px; }
-.budget > i { display: block; height: 100%; background: var(--accent-dim); }
-.budget > i.over { background: var(--fail); }
+@layer components {
+  /* The kicker is the small-caps label voice of the workbench. */
+  .kicker {
+    @apply font-mono text-subtle-foreground;
+    font-size: 11px;
+    line-height: 1;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 500;
+  }
 
-/* ---- crew strip ---- */
-.crew {
-  display: flex; gap: 0; border-top: 1px solid var(--line);
-  background: var(--bg2); overflow-x: auto;
-}
-.crew-item {
-  display: flex; gap: 8px; align-items: center; padding: 8px 14px;
-  border-right: 1px solid var(--line); white-space: nowrap; background: transparent;
-  border-top: 0; border-bottom: 0; border-left: 0; color: var(--ink-dim);
-}
-.crew-item:hover { background: var(--panel); color: var(--ink); }
+  /* Overworld only. Enforced by the selector, not by discipline. */
+  [data-register='overworld'] .stamp {
+    font-family: var(--font-pixel);
+    font-size: 11px;
+    line-height: 1.1;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    -webkit-font-smoothing: none;
+    font-smooth: never;
+  }
+  [data-register='overworld'] .stamp-lg {
+    font-size: 22px;
+  }
 
-.toast {
-  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
-  background: var(--panel); border: 1px solid var(--line-bright); padding: 9px 14px;
-  z-index: 40; max-width: 620px;
+  /* Pills belong to the overworld. In the studio a badge is a 4px chip, so it
+     sits on the same grid as every other rectangle on the screen. */
+  [data-register='workbench'] [data-slot='badge'],
+  :root:not([data-register]) [data-slot='badge'] {
+    border-radius: var(--radius);
+  }
+
+  /* Lore should read like lore, not like a form field. */
+  .prose-node {
+    @apply font-serif;
+    font-size: 15.5px;
+    line-height: 1.7;
+    max-width: 68ch;
+  }
+
+  /*
+    THE ART MAT — the achromatic constraint earning its keep.
+    Thumbnails, contact sheets and three.js viewports sit here, never on the
+    page background, and never with a coloured overlay, glow or shadow.
+  */
+  .art-mat {
+    background: var(--art-mat);
+    border: 1px solid var(--border);
+    border-radius: 4px; /* radius on an image never exceeds 4px */
+    overflow: hidden;
+  }
+  /* Selection is offset OUTSIDE the frame so it never touches the pixels. */
+  .art-mat[data-selected='true'] {
+    outline: 2px solid var(--gold);
+    outline-offset: 4px;
+  }
+  /* The minimum gutter between art and anything else. */
+  .art-gutter {
+    gap: 24px;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 9999px;
+    display: inline-block;
+    flex: none;
+  }
 }
-.toast.error { border-color: var(--fail); }
 
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 6px 9px; border-bottom: 1px solid var(--line); }
-th { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-muted); font-weight: 500; }
+/*
+  MOTION — three animations, one job each. Nothing else moves.
+  Reduced motion removes decoration, never information: the working dot stops
+  animating but stays cyan, so "an agent is running" is still legible.
+*/
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes working-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
 
-/* Motion is three things with one job each. Nothing else moves. */
-@keyframes arrive { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
-.arrive { animation: arrive 140ms ease-out; }
-@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
-.dot.working { animation: pulse 1.6s ease-in-out infinite; }
+.arrive {
+  animation: arrive 140ms ease-out;
+}
+.status-dot[data-status='working'] {
+  animation: working-pulse 1.6s ease-in-out infinite;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  /* Reduced motion removes decoration, never information: the working dot stops
-     animating but stays cyan, so "this agent is running" is still legible. */
-  .arrive, .dot.working { animation: none; }
-}
-
-
-/* ---- chat panel ----------------------------------------------------------
-   The agent lives in the frame, not on top of it. It is a peer surface to the
-   board and the wiki, and the one place a scope denial reads as a sentence in a
-   conversation rather than an error in a log. */
-
-.chat {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--bg2);
-  border-left: 1px solid var(--line);
-  transition: width 150ms ease-out;
-}
-
-/* A hit area wider than the hairline it sits on: a 1px drag target is a
-   coordination test, not a control. */
-.chat-grip {
-  position: absolute;
-  left: -3px;
-  top: 0;
-  bottom: 0;
-  width: 7px;
-  cursor: col-resize;
-  z-index: 2;
-}
-.chat-grip:hover { background: var(--accent-dim); }
-
-.chat-head {
-  display: flex; align-items: center; gap: 9px;
-  padding: 10px 12px; border-bottom: 1px solid var(--line);
-}
-
-.chat-log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-
-.chat-empty { border: 1px dashed var(--line-bright); padding: 16px; gap: 8px; }
-.chat-empty h3 { margin: 0; }
-.chat-empty p { margin: 0; font-size: 13px; }
-
-.chat-turn { font-size: 13px; line-height: 1.55; }
-.chat-turn.you {
-  align-self: flex-end;
-  max-width: 90%;
-  background: var(--panel-hi);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 7px 10px;
-  white-space: pre-wrap;
-}
-.chat-turn.agent { display: flex; flex-direction: column; gap: 5px; }
-.chat-text { white-space: pre-wrap; }
-
-/* Tool calls are shown because in this product they ARE the work — the prose
-   around them is commentary on a graph write that already happened. */
-.chat-tool {
-  display: flex; gap: 7px; align-items: baseline;
-  padding: 3px 7px;
-  border-left: 2px solid var(--line-bright);
-  background: var(--bg);
-  color: var(--ink-muted);
-  font-size: 11.5px;
-  overflow: hidden;
-}
-.chat-tool-name { color: var(--ink-dim); flex: 0 0 auto; }
-.chat-tool-args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-tool.failed { border-left-color: var(--fail); }
-/* A denial is the hat working, so it is marked as information rather than as a
-   failure — purple is "waiting on a human", which is exactly what it means. */
-.chat-tool.denied { border-left-color: var(--blocked); color: var(--blocked); }
-
-.chat-error {
-  font-size: 12px; color: var(--fail);
-  border-left: 2px solid var(--fail); padding: 3px 7px; background: var(--bg);
-}
-
-.chat-compose { border-top: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-.chat-compose textarea { width: 100%; font-size: 13px; }
-.chat-actions { display: flex; gap: 8px; align-items: center; }
-.chat-settings { align-self: flex-start; padding: 0; font-size: 11px; }
-
-/* Collapsed: a 32px rail carrying one bit of information — is it running. */
-.chat-stub {
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  width: 32px; padding: 12px 0;
-  background: var(--bg2);
-  border: 0; border-left: 1px solid var(--line);
-  color: var(--ink-muted);
-}
-.chat-stub:hover { color: var(--ink); background: var(--panel); }
-.chat-stub-label {
-  writing-mode: vertical-rl;
-  font-family: var(--mono); font-size: 10px; letter-spacing: 0.18em;
-}
-
-.code-block {
-  margin: 0; padding: 10px 12px; overflow-x: auto;
-  background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
-  font-size: 11.5px; line-height: 1.6; color: var(--ink-dim);
+  .arrive,
+  .status-dot[data-status='working'] {
+    animation: none;
+  }
 }

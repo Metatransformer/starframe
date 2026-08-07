@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ChevronRight } from 'lucide-react'
 import { api, streamChat, type AgentStatus, type ChatEvent } from '../lib/api.js'
-import { useUi } from '../lib/ui.js'
+import { StatusDot, useUi } from '../lib/ui.js'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 
 /**
  * The chat bar.
@@ -184,16 +196,17 @@ export function ChatPanel({
     void api.stopChat(pid).catch(() => undefined)
   }
 
+  // Collapsed: a 32px rail carrying one bit of information — is it running.
   if (!open) {
     return (
       <button
-        className="chat-stub"
         onClick={() => setOpen(true)}
         title="Open the agent panel"
         aria-label="Open the agent panel"
+        className="flex w-8 flex-col items-center gap-2.5 border-l border-border bg-card py-3 text-subtle-foreground hover:bg-muted hover:text-foreground"
       >
-        <span className={`dot ${busy ? 'working' : 'idle'}`} />
-        <span className="chat-stub-label">AGENT</span>
+        <StatusDot status={busy ? 'working' : 'idle'} title={busy ? 'running' : 'idle'} />
+        <span className="kicker [writing-mode:vertical-rl]">Agent</span>
       </button>
     )
   }
@@ -201,97 +214,131 @@ export function ChatPanel({
   const usable = (agents ?? []).filter((a) => a.enabled && a.available)
 
   return (
-    <aside className="chat" style={{ width }}>
-      <div className="chat-grip" onPointerDown={startDrag} title="Drag to resize" />
+    <aside
+      className="relative flex min-w-0 flex-col border-l border-border bg-card"
+      style={{ width }}
+    >
+      {/* A hit area wider than the hairline it sits on: a 1px drag target is a
+          coordination test, not a control. */}
+      <div
+        onPointerDown={startDrag}
+        title="Drag to resize"
+        className="absolute -left-[3px] top-0 bottom-0 z-10 w-[7px] cursor-col-resize hover:bg-gold/40"
+      />
 
-      <header className="chat-head">
-        <span className={`dot ${busy ? 'working' : 'idle'}`} />
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
+        <StatusDot status={busy ? 'working' : 'idle'} title={busy ? 'running' : 'idle'} />
         <span className="kicker">Agent</span>
-        {hatLabel && <span className="badge">{hatLabel}</span>}
-        <span className="spacer" style={{ flex: 1 }} />
-        <button className="ghost" onClick={() => setOpen(false)} title="Hide the panel">
-          ›
-        </button>
+        {hatLabel && (
+          <Badge variant="outline" className="font-normal">
+            {hatLabel}
+          </Badge>
+        )}
+        <span className="flex-1" />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => setOpen(false)}
+          title="Hide the panel"
+          aria-label="Hide the agent panel"
+        >
+          <ChevronRight />
+        </Button>
       </header>
 
-      <div className="chat-log" ref={scroller}>
-        {agents === null && <p className="muted" style={{ padding: 12 }}>Checking for agents…</p>}
+      <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+        {agents === null && <p className="text-[13px] text-muted-foreground">Checking for agents…</p>}
 
         {/* Three empty states, because the three reasons this panel is empty
             need three different next actions. */}
         {agents !== null && usable.length === 0 && (
-          <div className="chat-empty stack">
-            <h3>No agent yet</h3>
-            <p className="dim">
+          <Empty title="No agent yet">
+            <p className="m-0 text-[13px] text-muted-foreground">
               Install the Claude Code CLI and it is picked up automatically, or add an Anthropic
               API key.
             </p>
-            <button className="primary" onClick={() => navigate('/settings')}>
+            <Button size="sm" onClick={() => navigate('/settings')}>
               Open settings
-            </button>
-          </div>
+            </Button>
+          </Empty>
         )}
 
         {agents !== null && usable.length > 0 && turns.length === 0 && !hat && (
-          <div className="chat-empty stack">
-            <h3>Ask for anything in this project</h3>
-            <p className="dim">
+          <Empty title="Ask for anything in this project">
+            <p className="m-0 text-[13px] text-muted-foreground">
               “Draft three coastal towns and link them to the main region.” The agent works through
               the same tools you do, so everything it writes lands in the graph.
             </p>
-            <p className="muted" style={{ fontSize: 12 }}>
+            <p className="m-0 text-xs text-subtle-foreground">
               Wear a hat in the rail to hold it to that role's scope.
             </p>
-          </div>
+          </Empty>
         )}
 
         {agents !== null && usable.length > 0 && turns.length === 0 && hat && (
-          <div className="chat-empty stack">
-            <h3>Wearing the {hatLabel} hat</h3>
-            <p className="dim">
+          <Empty title={`Wearing the ${hatLabel} hat`}>
+            <p className="m-0 text-[13px] text-muted-foreground">
               The agent inherits it. Anything outside this hat's scope is refused by the database,
               not by the prompt — you will see the denial in the transcript.
             </p>
-          </div>
+          </Empty>
         )}
 
         {turns.map((turn, i) =>
           turn.kind === 'you' ? (
-            <div key={i} className="chat-turn you arrive">
+            <div
+              key={i}
+              className="arrive max-w-[90%] self-end whitespace-pre-wrap rounded-md border border-border bg-muted px-2.5 py-1.5 text-[13px] leading-relaxed"
+            >
               {turn.text}
             </div>
           ) : (
-            <div key={i} className="chat-turn agent arrive">
+            <div key={i} className="arrive flex flex-col gap-1.5 text-[13px] leading-relaxed">
               {turn.blocks.map((b, j) =>
                 b.kind === 'tool' ? (
                   <div
                     key={j}
-                    className={`chat-tool mono ${b.denied ? 'denied' : b.ok ? '' : 'failed'}`}
                     title={b.summary}
+                    className={cn(
+                      'flex items-baseline gap-2 overflow-hidden rounded-sm border-l-2 bg-background px-2 py-0.5 font-mono text-[11.5px]',
+                      // A denial is the hat working, so it is marked as information
+                      // rather than as a failure — purple is "waiting on a human",
+                      // which is exactly what it means.
+                      b.denied
+                        ? 'border-l-[var(--blocked)] text-[var(--blocked)]'
+                        : b.ok
+                          ? 'border-l-border-strong text-subtle-foreground'
+                          : 'border-l-[var(--fail)] text-subtle-foreground',
+                    )}
                   >
-                    <span className="chat-tool-name">{b.name}</span>
-                    <span className="chat-tool-args">{b.summary}</span>
+                    <span className="shrink-0 text-muted-foreground">{b.name}</span>
+                    <span className="truncate">{b.summary}</span>
                   </div>
                 ) : (
-                  <div key={j} className="chat-text">
+                  <div key={j} className="whitespace-pre-wrap">
                     {b.text.trim()}
                   </div>
                 ),
               )}
-              {turn.error && <div className="chat-error">{turn.error}</div>}
+              {turn.error && (
+                <div className="rounded-sm border-l-2 border-l-[var(--fail)] bg-background px-2 py-0.5 text-xs text-[var(--fail)]">
+                  {turn.error}
+                </div>
+              )}
               {!turn.done && turn.blocks.length === 0 && (
-                <span className="muted mono">thinking…</span>
+                <span className="font-mono text-xs text-subtle-foreground">thinking…</span>
               )}
             </div>
           ),
         )}
       </div>
 
-      <div className="chat-compose">
-        <textarea
+      <div className="flex shrink-0 flex-col gap-2 border-t border-border p-3">
+        <Textarea
           value={draft}
           rows={3}
           placeholder={busy ? 'Working…' : 'Ask the agent to do something'}
+          className="min-h-0 resize-y text-[13px]"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             // Enter sends; Shift+Enter is a newline. A panel this narrow is for
@@ -302,41 +349,59 @@ export function ChatPanel({
             }
           }}
         />
-        <div className="chat-actions">
+        <div className="flex items-center gap-2">
           {usable.length > 1 && (
-            <select value={agentKey ?? ''} onChange={(e) => setAgentKey(e.target.value)}>
-              {usable.map((a) => (
-                <option key={a.key} value={a.key}>
-                  {a.label}
-                  {a.verified ? '' : ' (untested)'}
-                </option>
-              ))}
-            </select>
+            <Select value={agentKey ?? ''} onValueChange={setAgentKey}>
+              <SelectTrigger size="sm" className="w-auto min-w-0 text-[13px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {usable.map((a) => (
+                  <SelectItem key={a.key} value={a.key}>
+                    {a.label}
+                    {a.verified ? '' : ' (untested)'}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
-          <span style={{ flex: 1 }} />
+          <span className="flex-1" />
           {busy ? (
-            <button onClick={stop}>Stop</button>
+            <Button size="sm" variant="outline" onClick={stop}>
+              Stop
+            </Button>
           ) : (
-            <button
-              className="primary"
+            <Button
+              size="sm"
               disabled={!draft.trim() || usable.length === 0}
               onClick={() => void send()}
             >
               Send
-            </button>
+            </Button>
           )}
         </div>
-        <button
-          className="ghost chat-settings"
+        <Button
+          variant="link"
+          size="xs"
+          className="h-auto self-start p-0 text-subtle-foreground"
           onClick={() => {
             if (usable.length === 0) toast('Add an agent first')
             navigate('/settings')
           }}
         >
-          Agents & keys
-        </button>
+          Agents &amp; keys
+        </Button>
       </div>
     </aside>
+  )
+}
+
+function Empty({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-md border border-dashed border-border p-4">
+      <h3 className="m-0 text-[13px] font-semibold">{title}</h3>
+      {children}
+    </div>
   )
 }
 

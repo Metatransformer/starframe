@@ -66,14 +66,10 @@ top of the MCP tool dispatcher plus a per-tool scope key.
   than parsed, so tool calls will not appear as rows. It is flagged `untested`
   in Settings rather than hidden, because "we have not run this" is a different
   claim from "this does not work".
-- **The DESIGN.md reskin.** `apps/web` still uses hand-written CSS rather than
-  shadcn/Tailwind/Radix. The *token values* were corrected in this change — the
-  surround is now truly achromatic (`R=G=B`), gold `#E8B54A` is the accent and no
-  longer doubles as a status, `--work` moved from amber to cyan `#4CB8E8`, and
-  radius is 4px. The component migration in DESIGN.md's migration map is not done.
-- **Departure Mono is not installed.** DESIGN.md specifies it for the Overworld
-  register, which does not exist yet. IBM Plex Mono is used throughout the
-  Workbench, which is correct for the Workbench.
+- **The Overworld register has no screens yet.** Both registers are defined and
+  Departure Mono is installed, but every surface built so far is Workbench. The
+  bitmap face is therefore unexercised outside the token file — the first
+  Overworld screen is where the 11px/22px constraint gets tested for real.
 
 ---
 

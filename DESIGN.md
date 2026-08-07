@@ -264,6 +264,29 @@ Each plate has a **stroke-only monochrome variant** — 1.5px, `currentColor`, n
 
 ---
 
+## The mark
+
+A **gold star inside a frame**. Both halves of the name are in it: the star is the thing you are making, the four corner brackets are the frame you make it in.
+
+- Brackets take `currentColor` at 55% so the mark inherits whichever register it lands in. The star is **always gold** — it is the one place gold is guaranteed, because gold means Starframe itself.
+- Wordmark is **Gabarito 600, `-0.02em`**, set solid beside the mark.
+- Below ~18px drop the brackets (`frame={false}`) — they turn to mud. The rail uses the bare star at 18px.
+- `src/components/logo.tsx` — `<StarMark />` and `<Wordmark />`.
+
+## The front door
+
+The project picker is the **only screen in the studio with no user art on it**, which makes it the only place the illustration voice gets to run at full volume. It carries a 300px hand-drawn band: a dusk sky, billowing canopy, layered ridges and one small figure sitting under a tree, looking up.
+
+This is the **soft** register of the illustration language rather than the constructed one — rounded silhouettes, no strokes, no dimetric grid. *Creatures get radii*, and here everything is a creature. The only straight-edged saturated thing in the frame is the gold star.
+
+Rules that keep it from leaking:
+- It lives on the picker and nowhere else. No illustration on any surface that shows the author's work.
+- Pure shapes — no raster, no external requests, ~5KB.
+- Type sits over the **left third only**, and only the left third is scrimmed; the tree and the figure are laid out clear of it on the right.
+- `src/components/hero-scene.tsx`.
+
+---
+
 ## Implementation
 
 Stack: **shadcn/ui + Tailwind + Radix** on Vite. Exactly four deviations from stock shadcn dark — panels, dialogs, menus, tables, popovers all stay stock:
@@ -303,4 +326,7 @@ Stack: **shadcn/ui + Tailwind + Radix** on Vite. Exactly four deviations from st
 | 2026-08-07 | `--work` moved off amber to cyan `#4CB8E8` | Amber became the brand accent. A status colour that collides with the accent stops meaning anything. |
 | 2026-08-07 | Gold is a **marker, never a button** on Overworld | Measured: gold on newsprint is 1.7:1. Buttons are ink; gold is the highlighter rule, the focus ring and the live tile — so it keeps meaning "this is the live thing". |
 | 2026-08-07 | Adopted from the rival direction | Halftone + 2px off-register print tricks; the art-mat reconciliation; 28px/13px studio density; auto-generated cartridge box art for published worlds. |
+| 2026-08-07 | Mark is a **gold star in a frame**; wordmark "Starframe" | User directive on the rename. The name is literal, so the mark is literal — and it is the one guaranteed appearance of gold in either register. |
+| 2026-08-07 | The **project picker gets a soft illustrated band**; nothing else does | User directive. It is the only studio screen with no user art on it, so it is the only one where illustration cannot compete with the author's work. |
+| 2026-08-07 | Hat status `review` maps to `--blocked`, not the accent | The old CSS painted review with the accent. Gold now means Starframe itself and cannot also mean a machine state; `--blocked` already means "waiting on a human", which is exactly what review is. |
 | 2026-08-07 | Retained from the previous Workbench CSS | Achromatic surround and its rationale; four status colours with one meaning each; three-animation motion budget; reduced-motion keeps information. |

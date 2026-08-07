@@ -1,7 +1,20 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ChevronLeft } from 'lucide-react'
 import { api, type AgentStatus, type Settings as SettingsData } from '../lib/api.js'
 import { useUi } from '../lib/ui.js'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 
 /**
  * Where your bots and your keys live.
@@ -34,11 +47,7 @@ export function Settings() {
   useEffect(load, [])
 
   if (!data) {
-    return (
-      <div className="content">
-        <p className="dim">Loading…</p>
-      </div>
-    )
+    return <div className="p-4 text-[13px] text-muted-foreground">Loading…</div>
   }
 
   const save = async (patch: Parameters<typeof api.saveSettings>[0], said: string) => {
@@ -54,62 +63,80 @@ export function Settings() {
   }
 
   return (
-    <div className="content" style={{ maxWidth: 760 }}>
-      <h1>Settings</h1>
-      <p className="dim" style={{ marginTop: 0 }}>
-        Agents and provider keys. Both are stored on the server in{' '}
-        <code>~/.starframe/config.json</code>, never in the browser.
-      </p>
+    <div className="mx-auto flex max-w-[820px] flex-col gap-5 p-6">
+      <div>
+        <h1 className="m-0 text-[22px] font-semibold">Settings</h1>
+        <p className="m-0 mt-1 text-[13px] text-muted-foreground">
+          Agents and provider keys. Both are stored on the server in{' '}
+          <Code>~/.starframe/config.json</Code>, never in the browser.
+        </p>
+      </div>
 
-      <div className="stack" style={{ marginTop: 24, gap: 18 }}>
-        {/* ---- agents ---- */}
-        <section className="panel stack">
-          <h2 style={{ margin: 0 }}>Agents</h2>
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+      {/* ---- agents ---- */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Agents</CardTitle>
+          <CardDescription>
             A CLI agent runs on this machine and signs in itself. An API agent uses the key below.
-          </p>
-
-          <table>
-            <thead>
-              <tr>
-                <th>Agent</th>
-                <th>Where</th>
-                <th>Status</th>
-                <th style={{ textAlign: 'right' }}>On</th>
-              </tr>
-            </thead>
-            <tbody>
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Agent</TableHead>
+                <TableHead>Where</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">On</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {data.agents.map((agent) => {
                 const isDefault = data.defaultAgent === agent.key
                 return (
-                  <tr key={agent.key}>
-                    <td>
-                      <div className="row" style={{ gap: 8 }}>
+                  <TableRow key={agent.key}>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
                         <span>{agent.label}</span>
-                        {isDefault && <span className="tag">default</span>}
+                        {isDefault && (
+                          <Badge variant="outline" className="font-normal">
+                            default
+                          </Badge>
+                        )}
                         {!agent.verified && (
-                          <span className="tag" title="Wired up, but not exercised by us — it may need adjusting.">
+                          <Badge
+                            variant="outline"
+                            className="font-normal text-subtle-foreground"
+                            title="Wired up, but not exercised by us — it may need adjusting."
+                          >
                             untested
-                          </span>
+                          </Badge>
                         )}
                       </div>
-                    </td>
-                    <td className="mono muted">{agent.command ?? agent.model}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell className="font-mono text-muted-foreground">
+                      {agent.command ?? agent.model}
+                    </TableCell>
+                    <TableCell>
                       <Availability status={status.find((s) => s.key === agent.key)} />
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-2">
                         {!isDefault && (
-                          <button
-                            className="ghost"
-                            onClick={() => void save({ defaultAgent: agent.key }, `${agent.label} is now the default`)}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              void save({ defaultAgent: agent.key }, `${agent.label} is now the default`)
+                            }
                           >
                             make default
-                          </button>
+                          </Button>
                         )}
                         <input
                           type="checkbox"
+                          className="size-3.5 accent-[var(--gold)]"
+                          aria-label={`Enable ${agent.label}`}
                           checked={agent.enabled}
                           onChange={(e) =>
                             void save(
@@ -119,53 +146,66 @@ export function Settings() {
                           }
                         />
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 )
               })}
-            </tbody>
-          </table>
-        </section>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
-        {/* ---- key ---- */}
-        <section className="panel stack">
-          <h2 style={{ margin: 0 }}>Anthropic API key</h2>
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+      {/* ---- key ---- */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Anthropic API key</CardTitle>
+          <CardDescription>
             Only needed for the API agent — the CLI agents authenticate themselves. The key is
             written to a 0600 file on the server; no route ever returns it.
-          </p>
-
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
           {data.providers.anthropic.configured ? (
-            <div className="row">
-              <span className="badge" style={{ color: 'var(--pass)', borderColor: 'var(--pass)' }}>
+            <div className="flex items-center gap-3">
+              <Badge
+                variant="outline"
+                className="font-mono font-normal"
+                style={{ color: 'var(--pass)', borderColor: 'var(--pass)' }}
+              >
                 configured {data.providers.anthropic.hint}
-              </span>
-              <span className="muted" style={{ fontSize: 12 }}>
+              </Badge>
+              <span className="text-xs text-muted-foreground">
                 {data.providers.anthropic.source === 'env'
                   ? 'from ANTHROPIC_API_KEY in the environment — that wins over anything saved here'
                   : 'from ~/.starframe/config.json'}
               </span>
-              <span style={{ flex: 1 }} />
+              <span className="flex-1" />
               {data.providers.anthropic.source === 'file' && (
-                <button onClick={() => void save({ clearAnthropicApiKey: true }, 'Key removed')}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void save({ clearAnthropicApiKey: true }, 'Key removed')}
+                >
                   Remove
-                </button>
+                </Button>
               )}
             </div>
           ) : (
-            <span className="badge">not configured</span>
+            <Badge variant="outline" className="font-normal text-muted-foreground">
+              not configured
+            </Badge>
           )}
 
-          <div className="row">
-            <input
+          <div className="flex items-center gap-2">
+            <Input
               type="password"
               value={key}
               placeholder="sk-ant-…"
-              style={{ flex: 1 }}
+              className="h-7 flex-1 text-[13px]"
               onChange={(e) => setKey(e.target.value)}
             />
-            <button
-              className="primary"
+            <Button
+              size="sm"
               disabled={!key.trim()}
               onClick={() => {
                 void save({ anthropicApiKey: key.trim() }, 'Key saved')
@@ -173,52 +213,71 @@ export function Settings() {
               }}
             >
               Save key
-            </button>
+            </Button>
           </div>
-        </section>
+        </CardContent>
+      </Card>
 
-        {/* ---- MCP ---- */}
-        <section className="panel stack">
-          <h2 style={{ margin: 0 }}>Use Starframe from anywhere</h2>
-          <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+      {/* ---- MCP ---- */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Use Starframe from anywhere</CardTitle>
+          <CardDescription>
             The chat bar is one client of this MCP server, not a privileged one. Point Claude
-            Desktop, a terminal, or any MCP client at the same tools:
-          </p>
-
+            Desktop, a terminal, or any MCP client at the same tools.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
           {data.mcp.available ? (
             <>
-              <pre className="mono code-block">{mcpJson(data)}</pre>
-              <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-                Set <code>STARFRAME_HAT</code> to a hat key to hold that connection to the hat's
+              <pre className="m-0 overflow-x-auto rounded-md border border-border bg-background p-3 font-mono text-[11.5px] leading-relaxed text-muted-foreground">
+                {mcpJson(data)}
+              </pre>
+              <p className="m-0 text-xs text-muted-foreground">
+                Set <Code>STARFRAME_HAT</Code> to a hat key to hold that connection to the hat's
                 scope. Writes outside it are refused by the database.
               </p>
             </>
           ) : (
-            <p className="dim" style={{ margin: 0 }}>
-              Run <code>pnpm build</code> once so the MCP server has a bundle to launch.
+            <p className="m-0 text-[13px] text-muted-foreground">
+              Run <Code>pnpm build</Code> once so the MCP server has a bundle to launch.
             </p>
           )}
-        </section>
-      </div>
+        </CardContent>
+      </Card>
 
-      <div style={{ marginTop: 24 }}>
-        <button className="ghost" onClick={() => navigate(-1)}>
-          ← Back
-        </button>
-      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="self-start gap-2 text-muted-foreground"
+        onClick={() => navigate(-1)}
+      >
+        <ChevronLeft className="size-3.5" />
+        Back
+      </Button>
     </div>
   )
 }
 
 function Availability({ status }: { status?: AgentStatus }) {
-  if (!status) return <span className="muted mono">…</span>
-  if (status.available) return <span className="mono" style={{ color: 'var(--pass)' }}>ready</span>
+  if (!status) return <span className="font-mono text-muted-foreground">…</span>
+  if (status.available) {
+    return (
+      <span className="font-mono" style={{ color: 'var(--pass)' }}>
+        ready
+      </span>
+    )
+  }
   return (
-    <span className="mono muted" title={status.reason}>
+    <span className="font-mono text-muted-foreground" title={status.reason}>
       {status.reason}
     </span>
   )
 }
+
+const Code = ({ children }: { children: React.ReactNode }) => (
+  <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-foreground">{children}</code>
+)
 
 const mcpJson = (data: SettingsData): string =>
   JSON.stringify(
