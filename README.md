@@ -1,4 +1,4 @@
-# GameStack
+# Starframe
 
 **The engine compiles your game. The framework authors it.**
 
@@ -34,7 +34,7 @@ pnpm build          # bundle the server + build the SPA
 pnpm desktop        # build, then launch the Electron app
 ```
 
-The database defaults to `~/.gamestack/gamestack.db`. Override with `GAMESTACK_DB`, or
+The database defaults to `~/.starframe/starframe.db`. Override with `STARFRAME_DB`, or
 point at Postgres with `DATABASE_URL`.
 
 ---
@@ -52,7 +52,7 @@ point at Postgres with `DATABASE_URL`.
 ```
 
 **Every module is optional and stands alone.** A project with the kanban and no wiki is
-a complete GameStack project, not a crippled one. Modules connect through declared kinds
+a complete Starframe project, not a crippled one. Modules connect through declared kinds
 and edges, never through imports.
 
 **The kernel is genre-free.** It knows that things have ids, kinds, fields and edges. It

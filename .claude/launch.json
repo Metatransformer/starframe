@@ -2,9 +2,9 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "web",
+      "name": "starframe",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["-C", "apps/web", "dev"],
+      "runtimeArgs": ["dev"],
       "port": 4316
     }
   ]
