@@ -1,0 +1,246 @@
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-serif/400.css';
+@import '@fontsource/ibm-plex-serif/400-italic.css';
+
+/*
+  WORKBENCH — the studio's design system.
+
+  Adapted from Valenfeld's "Gallery Vellum" rather than inherited from it. Two
+  deliberate departures:
+
+  1. The surround is NEUTRAL graphite, not warm umber. This studio displays the
+     user's concept art all day, and a warm surround shifts the perceived hue of
+     every thumbnail sitting on it. A gallery paints its walls neutral for the
+     same reason.
+  2. ONE accent hue, four semantic status hues, nothing else saturated. The only
+     saturated colour in the chrome should be the user's own content. That also
+     keeps status legible: if seven hats each had a colour, green would stop
+     meaning "passing".
+
+  Fonts are self-hosted (@fontsource) because a desktop app that needs a CDN to
+  render text is a desktop app that breaks on a plane.
+*/
+
+:root {
+  --bg: #121212;
+  --bg2: #181818;
+  --panel: #1e1e1e;
+  --panel-hi: #242424;
+  --line: #2e2e2e;
+  --line-bright: #3d3d3d;
+
+  --ink: #e8e8e8;
+  --ink-dim: #a5a5a5;
+  --ink-muted: #7a7a7a;
+
+  --accent: #56b6d8;
+  --accent-dim: #3c8399;
+
+  --pass: #5fb87a;
+  --fail: #d2635f;
+  --work: #d9a441;
+  --blocked: #8a7fd4;
+
+  --radius: 0;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --serif: 'IBM Plex Serif', Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+button, input, textarea, select {
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--ink);
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+}
+textarea { resize: vertical; }
+input:focus, textarea:focus, select:focus, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--line-bright); background: var(--panel-hi); }
+button.primary { background: var(--accent-dim); border-color: var(--accent); color: #06222b; font-weight: 600; }
+button.primary:hover { background: var(--accent); }
+button.ghost { background: transparent; border-color: transparent; color: var(--ink-dim); }
+button.ghost:hover { color: var(--ink); background: var(--panel-hi); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.kicker {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+.mono { font-family: var(--mono); font-size: 12px; }
+.dim { color: var(--ink-dim); }
+.muted { color: var(--ink-muted); }
+
+/* ---- app frame ---- */
+.app { display: grid; grid-template-columns: 216px 1fr; height: 100%; }
+
+.rail {
+  background: var(--bg2);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.rail-head { padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
+.rail-title { font-weight: 600; letter-spacing: 0.02em; }
+.rail-section { padding: 12px 14px 4px; }
+
+.hat {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 7px 14px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--ink-dim);
+}
+.hat:hover { background: var(--panel); color: var(--ink); }
+.hat.active { background: var(--panel); color: var(--ink); border-left-color: var(--accent); }
+.hat-glyph { font-size: 15px; text-align: center; }
+.hat-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.dot.idle { background: var(--line-bright); }
+.dot.working { background: var(--work); }
+.dot.blocked { background: var(--blocked); }
+.dot.review { background: var(--accent); }
+
+/* ---- main ---- */
+.main { display: flex; flex-direction: column; min-width: 0; }
+.topbar {
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--bg2);
+}
+.topbar .spacer { flex: 1; }
+.badge {
+  font-family: var(--mono); font-size: 11px; color: var(--ink-muted);
+  border: 1px solid var(--line); padding: 2px 7px;
+}
+.content { flex: 1; overflow: auto; padding: 20px 24px 40px; min-width: 0; }
+
+.panel { background: var(--panel); border: 1px solid var(--line); padding: 14px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; gap: 10px; align-items: center; }
+.grid2 { display: grid; grid-template-columns: 260px 1fr; gap: 18px; align-items: start; }
+.grid3 { display: grid; grid-template-columns: 230px minmax(0,1fr) 280px; gap: 18px; align-items: start; }
+
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
+h3 { font-size: 13px; margin: 0 0 6px; font-weight: 600; }
+
+.list { display: flex; flex-direction: column; }
+.list-item {
+  display: flex; gap: 9px; align-items: baseline;
+  padding: 7px 9px; border: 0; border-left: 2px solid transparent;
+  background: transparent; text-align: left; color: var(--ink-dim); width: 100%;
+}
+.list-item:hover { background: var(--panel-hi); color: var(--ink); }
+.list-item.active { background: var(--panel-hi); color: var(--ink); border-left-color: var(--accent); }
+
+.empty { border: 1px dashed var(--line-bright); padding: 22px; }
+.empty h3 { color: var(--ink); }
+.empty code {
+  font-family: var(--mono); font-size: 12px; color: var(--accent);
+  background: var(--bg); padding: 1px 5px; border: 1px solid var(--line);
+}
+
+.prose { font-family: var(--serif); font-size: 15.5px; line-height: 1.7; }
+.prose .wikilink { color: var(--accent); border-bottom: 1px solid var(--accent-dim); cursor: pointer; }
+.prose .wikilink.broken { color: var(--fail); border-bottom-style: dashed; }
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-muted); }
+.field input, .field textarea, .field select { width: 100%; }
+
+/* ---- board ---- */
+.board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding-bottom: 12px; }
+.column { flex: 0 0 262px; background: var(--panel); border: 1px solid var(--line); }
+.column-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 9px 11px; border-bottom: 1px solid var(--line);
+}
+.column-body { padding: 9px; display: flex; flex-direction: column; gap: 8px; min-height: 70px; }
+.column.drop-target { border-color: var(--accent); }
+
+.card {
+  background: var(--bg2); border: 1px solid var(--line); padding: 9px 10px; cursor: grab;
+}
+.card:hover { border-color: var(--line-bright); }
+.card-title { font-size: 13px; margin-bottom: 6px; }
+.card-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tag {
+  font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-muted); border: 1px solid var(--line); padding: 1px 5px;
+}
+.tag.claimed { color: var(--work); border-color: var(--work); }
+.budget { height: 2px; background: var(--line); margin-top: 7px; }
+.budget > i { display: block; height: 100%; background: var(--accent-dim); }
+.budget > i.over { background: var(--fail); }
+
+/* ---- crew strip ---- */
+.crew {
+  display: flex; gap: 0; border-top: 1px solid var(--line);
+  background: var(--bg2); overflow-x: auto;
+}
+.crew-item {
+  display: flex; gap: 8px; align-items: center; padding: 8px 14px;
+  border-right: 1px solid var(--line); white-space: nowrap; background: transparent;
+  border-top: 0; border-bottom: 0; border-left: 0; color: var(--ink-dim);
+}
+.crew-item:hover { background: var(--panel); color: var(--ink); }
+
+.toast {
+  position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: var(--panel); border: 1px solid var(--line-bright); padding: 9px 14px;
+  z-index: 40; max-width: 620px;
+}
+.toast.error { border-color: var(--fail); }
+
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 6px 9px; border-bottom: 1px solid var(--line); }
+th { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-muted); font-weight: 500; }
+
+/* Motion is three things with one job each. Nothing else moves. */
+@keyframes arrive { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.arrive { animation: arrive 140ms ease-out; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+.dot.working { animation: pulse 1.6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Reduced motion removes decoration, never information: the working dot stops
+     animating but stays amber, so "this agent is running" is still legible. */
+  .arrive, .dot.working { animation: none; }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "gamestack",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "dev": "concurrently -n api,web -c cyan,green \"pnpm -C packages/api dev\" \"pnpm -C apps/web dev\"",
+    "dev:api": "pnpm -C packages/api dev",
+    "dev:web": "pnpm -C apps/web dev",
+    "build": "pnpm -C packages/api build && pnpm -C apps/web build",
+    "desktop": "pnpm build && pnpm -C apps/desktop start",
+    "typecheck": "tsc -b --pretty"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

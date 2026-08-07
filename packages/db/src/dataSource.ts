@@ -1,0 +1,84 @@
+import 'reflect-metadata'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { DataSource } from 'typeorm'
+import { Activity } from './entities/Activity.js'
+import { Asset } from './entities/Asset.js'
+import { BoardColumn } from './entities/BoardColumn.js'
+import { Card } from './entities/Card.js'
+import { Edge } from './entities/Edge.js'
+import { GraphNode } from './entities/GraphNode.js'
+import { Hat } from './entities/Hat.js'
+import { Kind } from './entities/Kind.js'
+import { Predicate } from './entities/Predicate.js'
+import { Project } from './entities/Project.js'
+import { Prompt } from './entities/Prompt.js'
+
+export const entities = [
+  Project,
+  Kind,
+  Predicate,
+  GraphNode,
+  Edge,
+  Hat,
+  BoardColumn,
+  Card,
+  Prompt,
+  Asset,
+  Activity,
+]
+
+/**
+ * THE abstraction between local and cloud.
+ *
+ * One entity set, two drivers. Everything above this file is written against
+ * repositories and knows nothing about which database it is talking to — which
+ * is what lets the identical server run inside Electron on a laptop and behind
+ * a domain against a managed Postgres.
+ */
+export type StoreConfig =
+  | { driver: 'sqlite'; file: string }
+  | { driver: 'postgres'; url: string }
+
+export function storeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): StoreConfig {
+  const url = env.DATABASE_URL
+  if (url && /^postgres(ql)?:\/\//.test(url)) return { driver: 'postgres', url }
+
+  // Anchored to the home directory, never to cwd. A relative default means the
+  // database you get depends on which directory you happened to run the command
+  // from — so `pnpm -C packages/api start` and `node dist/server.mjs` silently
+  // open two different databases and the app looks like it lost your data.
+  // Electron overrides this with its userData path; deploys override with
+  // DATABASE_URL.
+  const file = env.GAMESTACK_DB
+    ? resolve(env.GAMESTACK_DB)
+    : join(homedir(), '.gamestack', 'gamestack.db')
+  return { driver: 'sqlite', file }
+}
+
+export function createDataSource(config: StoreConfig): DataSource {
+  const shared = {
+    entities,
+    // v0.1 has no released schema and therefore no users to migrate. The moment
+    // a version ships, synchronize goes off and migrations take over — a
+    // synchronize against someone else's project is how you destroy their work.
+    synchronize: true,
+    logging: process.env.GAMESTACK_SQL_LOG === '1',
+  } as const
+
+  if (config.driver === 'postgres') {
+    return new DataSource({ type: 'postgres', url: config.url, ...shared })
+  }
+
+  return new DataSource({
+    type: 'better-sqlite3',
+    database: config.file,
+    ...shared,
+  })
+}
+
+export function describeStore(config: StoreConfig): string {
+  return config.driver === 'postgres'
+    ? `postgres ${new URL(config.url).host}`
+    : `sqlite ${config.file}`
+}
