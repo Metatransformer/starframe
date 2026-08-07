@@ -74,6 +74,21 @@ export function createDataSource(config: StoreConfig): DataSource {
     type: 'better-sqlite3',
     database: config.file,
     ...shared,
+    // Three processes share this file — the studio's server, the CLI, and an
+    // MCP server spawned per agent. The default rollback journal takes an
+    // EXCLUSIVE lock for the whole of every write, so a studio save landing
+    // while an agent writes fails outright with SQLITE_BUSY. WAL lets readers
+    // run through a writer; busy_timeout makes two writers queue for five
+    // seconds instead of one of them losing immediately.
+    prepareDatabase: (db) => {
+      db.pragma('journal_mode = WAL')
+      db.pragma('busy_timeout = 5000')
+      // WAL's default (FULL) fsyncs on every commit. NORMAL is the documented
+      // pairing: durable against process crash, which is the failure we care
+      // about, and an order of magnitude faster on a graph written per keystroke.
+      db.pragma('synchronous = NORMAL')
+      db.pragma('foreign_keys = ON')
+    },
   })
 }
 

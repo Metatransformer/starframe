@@ -84,6 +84,18 @@ export async function assertCanCall(
   }
 }
 
+/** UTC, so a laptop crossing a timezone does not hand itself a second budget. */
+export const spendDay = (): string => new Date().toISOString().slice(0, 10)
+
+/**
+ * `spentToday` as of right now.
+ *
+ * A stale day means the counter belongs to a day that has ended, and a spent
+ * cap from last Tuesday must not still be blocking work. Rolling over on read
+ * keeps the cap daily without a scheduled job.
+ */
+const todaysSpend = (hat: Hat): number => (hat.spentDate === spendDay() ? hat.spentToday : 0)
+
 /**
  * The budget cap. Checked BEFORE the spend, against both the card and the day,
  * because a runaway agent discovers its cap by hitting it.
@@ -98,7 +110,7 @@ export async function assertWithinBudget(
   const hat = await ctx.hats.findOneBy({ projectId, key: actor.hatKey })
   if (!hat) throw forbidden(`unknown hat "${actor.hatKey}"`)
 
-  if (hat.spentToday + estimateUsd > hat.scope.spend.usdPerDay) {
+  if (todaysSpend(hat) + estimateUsd > hat.scope.spend.usdPerDay) {
     throw forbidden(`the ${hat.label} hat has reached its daily budget`, {
       spentToday: hat.spentToday,
       cap: hat.scope.spend.usdPerDay,
@@ -116,6 +128,61 @@ export async function assertWithinBudget(
   }
 
   return hat
+}
+
+/**
+ * What this actor may still spend today, or null when nothing caps them.
+ *
+ * Needed because some runners cannot be metered from inside — a CLI child
+ * spends against its own account and only reports afterwards. Handing it a
+ * number up front is the only way the cap binds at all.
+ */
+export async function remainingBudget(
+  ctx: Ctx,
+  projectId: string,
+  actor: Actor,
+): Promise<number | null> {
+  if (!actor.hatKey) return null
+  const hat = await ctx.hats.findOneBy({ projectId, key: actor.hatKey })
+  if (!hat) return null
+
+  let left = Math.max(0, hat.scope.spend.usdPerDay - todaysSpend(hat))
+  if (actor.cardId) {
+    const card = await ctx.cards.findOneBy({ projectId, id: actor.cardId })
+    if (card && card.budgetUsd > 0) left = Math.min(left, Math.max(0, card.budgetUsd - card.spentUsd))
+  }
+  return left
+}
+
+/**
+ * The other half of the cap: what was actually spent.
+ *
+ * `assertWithinBudget` is worthless on its own — a cap that is checked but never
+ * incremented permits an unbounded number of runs, each individually under the
+ * limit. This is called after a run completes, with the real cost.
+ */
+export async function recordSpend(
+  ctx: Ctx,
+  projectId: string,
+  actor: Actor,
+  usd: number,
+): Promise<void> {
+  if (usd <= 0) return
+
+  if (actor.hatKey) {
+    const hat = await ctx.hats.findOneBy({ projectId, key: actor.hatKey })
+    if (hat) {
+      await ctx.hats.update(
+        { id: hat.id },
+        { spentToday: todaysSpend(hat) + usd, spentDate: spendDay() },
+      )
+    }
+  }
+
+  if (actor.cardId) {
+    const card = await ctx.cards.findOneBy({ projectId, id: actor.cardId })
+    if (card) await ctx.cards.update({ id: card.id }, { spentUsd: card.spentUsd + usd })
+  }
 }
 
 export const defaultScope = (write: string[], call: string[] = []): HatScope => ({

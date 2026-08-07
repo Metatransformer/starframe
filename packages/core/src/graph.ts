@@ -56,6 +56,73 @@ export async function listNodes(
   })
 }
 
+export interface NodeQuery {
+  kindKey?: string
+  titleContains?: string
+  /** Exact match against one declared field. */
+  field?: { key: string; equals: string | number | boolean }
+  /** The node points AT this ref, optionally over one predicate. */
+  linkedTo?: { predicate?: string; ref: string }
+  /** This ref points AT the node, optionally over one predicate. */
+  linkedFrom?: { predicate?: string; ref: string }
+  includeTombstoned?: boolean
+  limit?: number
+}
+
+/**
+ * The relational read: kind, title, field and link constraints, all ANDed.
+ *
+ * This lives here rather than in the MCP package because a query language that
+ * only agents can reach is a second graph API. Edge clauses narrow to a ref set
+ * before the node scan, so a link-constrained query never walks the whole table.
+ */
+export async function queryNodes(
+  ctx: Ctx,
+  projectId: string,
+  q: NodeQuery,
+): Promise<GraphNode[]> {
+  const where: Record<string, unknown> = { projectId }
+  if (q.kindKey) where.kindKey = q.kindKey
+  if (q.titleContains) where.title = Like(`%${q.titleContains}%`)
+  if (!q.includeTombstoned) where.tombstoned = 0
+
+  let allowed: Set<string> | null = null
+  const narrow = async (
+    clause: { predicate?: string; ref: string },
+    direction: 'to' | 'from',
+  ): Promise<void> => {
+    const criteria: Record<string, unknown> =
+      direction === 'to' ? { projectId, object: clause.ref } : { projectId, subject: clause.ref }
+    if (clause.predicate) criteria.predicate = clause.predicate
+    const edges = await ctx.edges.findBy(criteria)
+    const refs = new Set(edges.map((e) => (direction === 'to' ? e.subject : e.object)))
+    allowed = allowed ? new Set([...allowed].filter((r) => refs.has(r))) : refs
+  }
+  if (q.linkedTo) await narrow(q.linkedTo, 'to')
+  if (q.linkedFrom) await narrow(q.linkedFrom, 'from')
+
+  if (allowed !== null) {
+    const refs = [...(allowed as Set<string>)]
+    // An empty intersection is an empty answer, not "no constraint" — dropping
+    // the clause here would silently return the whole project.
+    if (refs.length === 0) return []
+    where.ref = In(refs)
+  }
+
+  const limit = q.limit ?? 50
+  const rows = await ctx.nodes.find({
+    where,
+    order: { updatedAt: 'DESC' },
+    // A field match cannot be pushed into SQL across both drivers, so it is
+    // applied after a bounded fetch rather than by scanning the table.
+    take: q.field ? Math.max(limit, 500) : limit,
+  })
+
+  if (!q.field) return rows
+  const { key, equals } = q.field
+  return rows.filter((n) => n.fields[key] === equals).slice(0, limit)
+}
+
 export async function getNode(ctx: Ctx, projectId: string, ref: string): Promise<GraphNode> {
   const direct = await ctx.nodes.findOneBy({ projectId, ref })
   if (direct) return direct
@@ -302,8 +369,38 @@ export async function addEdge(
   return edge
 }
 
-export async function removeEdge(ctx: Ctx, projectId: string, id: string): Promise<void> {
+/**
+ * Removing an edge is a write to the subject, so it is scoped like one.
+ *
+ * This path used to take no actor at all, which meant an agent could delete any
+ * relationship in the project regardless of its hat. A delete you are not
+ * allowed to make must be refused, not merely uncommon.
+ */
+export async function removeEdge(
+  ctx: Ctx,
+  projectId: string,
+  actor: Actor,
+  id: string,
+): Promise<void> {
+  const edge = await ctx.edges.findOneBy({ projectId, id })
+  if (!edge) throw notFound('edge')
+
+  const subject = await ctx.nodes.findOneBy({ projectId, ref: edge.subject })
+  // A dangling subject cannot be scope-checked against a kind. Refuse rather
+  // than fall open: an unresolvable owner is exactly when a check matters.
+  if (!subject) {
+    throw conflict('the subject of this edge no longer exists', { subject: edge.subject })
+  }
+  await assertCanWrite(ctx, projectId, actor, subject.kindKey)
+
   await ctx.edges.delete({ projectId, id })
+  await logActivity(ctx, projectId, {
+    actor: actor.id,
+    hatKey: actor.hatKey,
+    action: 'edge.delete',
+    target: `${edge.subject} ${edge.predicate} ${edge.object}`,
+    cardId: actor.cardId,
+  })
 }
 
 export interface NodeContext {

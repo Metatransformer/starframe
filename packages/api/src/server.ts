@@ -5,12 +5,15 @@ import { existsSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { resolve } from 'node:path'
 import { createApp } from './app.js'
+import { securityConfigFromEnv } from './security.js'
 
 export interface ServerHandle {
   server: Server
   port: number
   url: string
   store: string
+  /** Per-boot session token. Electron hands this to its window; dev logs it. */
+  token: string
   close: () => Promise<void>
 }
 
@@ -28,7 +31,8 @@ export async function startServer(
 ): Promise<ServerHandle> {
   const store = opts.store ?? storeConfigFromEnv()
   const ctx = await createContext(store)
-  const app = createApp(ctx)
+  const security = securityConfigFromEnv()
+  const app = createApp(ctx, security)
 
   // In dev this is absent and Vite serves the SPA. In Electron and in the cloud
   // the built SPA is served from here, so there is only ever one origin.
@@ -44,17 +48,23 @@ export async function startServer(
   const port = opts.port ?? Number(process.env.PORT ?? 4317)
   const server = createServer(app)
 
+  // Loopback, deliberately. This server can spawn a coding agent on the host,
+  // so binding 0.0.0.0 would put "run a program on my laptop" on the coffee-shop
+  // wifi. A real deploy sets STARFRAME_HOST explicitly and puts a proxy in front.
+  const host = process.env.STARFRAME_HOST ?? '127.0.0.1'
+
   await new Promise<void>((ok, fail) => {
     server.once('error', fail)
-    server.listen(port, () => ok())
+    server.listen(port, host, () => ok())
   })
 
   const actual = (server.address() as { port: number }).port
   return {
     server,
     port: actual,
-    url: `http://127.0.0.1:${actual}`,
+    url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${actual}`,
     store: ctx.store,
+    token: security.token,
     close: async () => {
       await new Promise<void>((ok) => server.close(() => ok()))
       await ctx.ds.destroy()

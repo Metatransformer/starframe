@@ -164,15 +164,59 @@ export const setActingAs = (next: ActingAs): void => {
   acting = next
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * The session token.
+ *
+ * The server mints one per boot and hands it out on /health, which only an
+ * allowlisted origin can read. Every mutating call carries it, so a page on
+ * another site cannot make this API spawn an agent even if it reaches the port.
+ *
+ * Fetched lazily and shared: the first call that needs it blocks, the rest wait
+ * on the same promise rather than starting a stampede of /health requests.
+ */
+let token = ''
+let boot: Promise<string> | null = null
+
+function fetchToken(): Promise<string> {
+  boot ??= fetch('/api/health')
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`health ${r.status}`))))
+    .then((d: { token?: string }) => {
+      token = d.token ?? ''
+      return token
+    })
+    .catch((err: unknown) => {
+      // Clear it so the next call retries instead of caching a failure forever.
+      boot = null
+      throw err
+    })
+  return boot
+}
+
+const headersFor = (extra?: HeadersInit): Record<string, string> => {
   const headers: Record<string, string> = {
     'content-type': 'application/json',
     'x-starframe-actor': acting.actor,
   }
   if (acting.hat) headers['x-starframe-hat'] = acting.hat
   if (acting.card) headers['x-starframe-card'] = acting.card
+  if (token) headers['x-starframe-token'] = token
+  return { ...headers, ...(extra as Record<string, string> | undefined) }
+}
 
-  const res = await fetch(`/api${path}`, { ...init, headers: { ...headers, ...init.headers } })
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!token) await fetchToken()
+
+  let res = await fetch(`/api${path}`, { ...init, headers: headersFor(init.headers) })
+
+  // A stale token means the server restarted. One silent re-bootstrap turns
+  // "everything is broken until you reload" into a hiccup nobody notices.
+  if (res.status === 401) {
+    token = ''
+    boot = null
+    await fetchToken()
+    res = await fetch(`/api${path}`, { ...init, headers: headersFor(init.headers) })
+  }
+
   if (res.status === 204) return undefined as T
   const text = await res.text()
   const data: unknown = text ? JSON.parse(text) : null
@@ -267,4 +311,131 @@ export const api = {
 
   activity: (pid: string, limit = 40) =>
     call<Activity[]>(`/projects/${pid}/activity${q({ limit })}`),
+
+  agents: () => call<{ defaultAgent: string | null; agents: AgentStatus[] }>('/agents'),
+  settings: () => call<Settings>('/settings'),
+  saveSettings: (patch: SettingsPatch) =>
+    call<Settings>('/settings', { method: 'PUT', ...body(patch) }),
+  stopChat: (pid: string) =>
+    call<{ stopped: boolean }>(`/projects/${pid}/chat/stop`, { method: 'POST' }),
+}
+
+// ---------------------------------------------------------------------------
+// agents
+// ---------------------------------------------------------------------------
+
+export interface AgentStatus {
+  key: string
+  label: string
+  kind: 'cli' | 'api'
+  enabled: boolean
+  verified: boolean
+  available: boolean
+  reason: string
+  detail: string
+}
+
+export interface Settings {
+  version: number
+  defaultAgent: string | null
+  agents: Array<{
+    key: string
+    label: string
+    kind: 'cli' | 'api'
+    enabled: boolean
+    verified: boolean
+    command?: string
+    mcp?: string
+    provider?: string
+    model?: string
+  }>
+  providers: {
+    anthropic: { configured: boolean; source: 'env' | 'file' | 'none'; hint: string }
+  }
+  mcp: { available: boolean; command: string; args: string[]; env: Record<string, string> }
+}
+
+export interface SettingsPatch {
+  defaultAgent?: string | null
+  enable?: Record<string, boolean>
+  model?: Record<string, string>
+  anthropicApiKey?: string
+  clearAnthropicApiKey?: boolean
+}
+
+/** Mirrors the server's closed union. The panel renders these and nothing else. */
+export type ChatEvent =
+  | { type: 'start'; agent: string; hat: string | null; runner: 'cli' | 'api' }
+  | { type: 'text'; text: string }
+  | { type: 'tool'; name: string; summary: string; ok: boolean; denied: boolean }
+  | { type: 'error'; code: string; message: string }
+  | {
+      type: 'done'
+      ok: boolean
+      reason: 'end' | 'empty' | 'error' | 'aborted' | 'timeout'
+      costUsd?: number
+    }
+
+/**
+ * The chat stream.
+ *
+ * SSE over POST, so EventSource is out: it can only GET and cannot send the
+ * session token. This reads the body as a stream directly, which also means the
+ * AbortSignal genuinely cancels the run rather than just hiding it.
+ */
+export async function streamChat(
+  pid: string,
+  input: { prompt: string; agent?: string | null },
+  onEvent: (event: ChatEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  if (!token) await fetchToken()
+
+  const res = await fetch(`/api/projects/${pid}/chat`, {
+    method: 'POST',
+    headers: headersFor(),
+    body: JSON.stringify({ prompt: input.prompt, agent: input.agent ?? undefined }),
+    signal,
+  })
+
+  if (!res.ok || !res.body) {
+    const text = await res.text()
+    let d: Record<string, unknown> = {}
+    try {
+      d = text ? (JSON.parse(text) as Record<string, unknown>) : {}
+    } catch {
+      d = { error: text }
+    }
+    throw new ApiError(
+      String(d.error ?? res.statusText),
+      String(d.code ?? 'error'),
+      res.status,
+      d,
+    )
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buf = ''
+
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+
+    // SSE frames are separated by a blank line; a chunk can split one anywhere.
+    let sep: number
+    while ((sep = buf.indexOf('\n\n')) >= 0) {
+      const frame = buf.slice(0, sep)
+      buf = buf.slice(sep + 2)
+      for (const line of frame.split('\n')) {
+        if (!line.startsWith('data: ')) continue
+        try {
+          onEvent(JSON.parse(line.slice(6)) as ChatEvent)
+        } catch {
+          // A frame we cannot parse is not worth killing a live run over.
+        }
+      }
+    }
+  }
 }

@@ -3,6 +3,8 @@ import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-do
 import { api, setActingAs, type Hat, type Kind, type Project, type Stats } from './lib/api.js'
 import { EmptyState, UiProvider, useUi } from './lib/ui.js'
 import { ProjectPicker } from './screens/ProjectPicker.js'
+import { Settings } from './screens/Settings.js'
+import { ChatPanel } from './panels/ChatPanel.js'
 import { WikiModule } from './modules/WikiModule.js'
 import { ArtModule } from './modules/ArtModule.js'
 import { BoardModule } from './modules/BoardModule.js'
@@ -13,6 +15,7 @@ export function App() {
     <UiProvider>
       <Routes>
         <Route path="/" element={<ProjectPicker />} />
+        <Route path="/settings" element={<Settings />} />
         <Route path="/p/:pid" element={<Navigate to="board" replace />} />
         <Route path="/p/:pid/:surface" element={<Workspace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -148,8 +151,11 @@ function Workspace() {
         </div>
 
         <div style={{ flex: 1 }} />
-        <div className="rail-section">
-          <button className="ghost" style={{ width: '100%' }} onClick={() => navigate('/')}>
+        <div className="rail-section stack" style={{ gap: 2 }}>
+          <button className="ghost" style={{ width: '100%', textAlign: 'left' }} onClick={() => navigate('/settings')}>
+            Agents &amp; keys
+          </button>
+          <button className="ghost" style={{ width: '100%', textAlign: 'left' }} onClick={() => navigate('/')}>
             ← All projects
           </button>
         </div>
@@ -202,6 +208,14 @@ function Workspace() {
 
         <CrewStrip pid={pid} hats={hats} onTake={reload} activeHat={activeHat} onWear={pickHat} />
       </div>
+
+      {/* Third column, not an overlay. A panel that floats over the board covers
+          the thing the agent is editing, and you end up toggling it constantly. */}
+      <ChatPanel
+        pid={pid}
+        hat={activeHat}
+        hatLabel={activeHat ? (hats.find((h) => h.key === activeHat)?.label ?? activeHat) : null}
+      />
     </div>
   )
 }

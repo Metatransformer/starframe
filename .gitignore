@@ -11,3 +11,4 @@ out/
 .env.local
 *.log
 .gstack/
+*.tsbuildinfo
