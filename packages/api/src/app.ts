@@ -19,6 +19,7 @@ import {
   listHats,
   listKinds,
   listNodes,
+  linkRepo,
   listProjects,
   listPrompts,
   moveCard,
@@ -39,6 +40,7 @@ import {
   type Actor,
   type Ctx,
 } from '@starframe/core'
+import { adoption } from '@starframe/cli/adoption'
 import cors from 'cors'
 import express, { type NextFunction, type Request, type Response } from 'express'
 
@@ -112,6 +114,26 @@ export function createApp(ctx: Ctx): express.Express {
 
   r.patch('/projects/:pid/modules', async (req, res) => {
     res.json(await setModules(ctx, req.params.pid, actorFrom(req), req.body?.modules ?? []))
+  })
+
+  // ---- adoption -----------------------------------------------------------
+  // Read straight off the linked repo's disk, every request. There is no cache
+  // and no stored copy: `starframe.json` and the baseline are the store of
+  // record, and a studio that answered from its own database would eventually
+  // disagree with the gate that actually blocks the push.
+  r.patch('/projects/:pid/repo', async (req, res) => {
+    res.json(await linkRepo(ctx, req.params.pid, actorFrom(req), req.body?.path ?? null))
+  })
+
+  r.get('/projects/:pid/adoption', async (req, res) => {
+    const project = await getProject(ctx, req.params.pid)
+    if (!project.repoPath) {
+      res.json({ linked: false, repoPath: null, adoption: null })
+      return
+    }
+    // `null` here means linked-but-not-initialised, which is a different state
+    // from not linked at all and gets a different call to action in the UI.
+    res.json({ linked: true, repoPath: project.repoPath, adoption: adoption(project.repoPath) })
   })
 
   // ---- graph --------------------------------------------------------------

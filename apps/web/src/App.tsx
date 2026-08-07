@@ -7,6 +7,7 @@ import { WikiModule } from './modules/WikiModule.js'
 import { ArtModule } from './modules/ArtModule.js'
 import { BoardModule } from './modules/BoardModule.js'
 import { HatsModule } from './modules/HatsModule.js'
+import { AdoptionModule } from './modules/AdoptionModule.js'
 
 export function App() {
   return (
@@ -22,19 +23,15 @@ export function App() {
 }
 
 /**
- * Which surface a hat opens into.
+ * A HAT IS A MODE. A SURFACE IS A PLACE.
  *
- * The rail is HATS, not modules — a hat is the role you are wearing, and the
- * tools follow from the role. Anything not listed lands in the wiki filtered to
- * the kinds that hat owns, which is the correct default: most roles are mostly
- * authoring.
+ * Hats used to navigate too, which meant the rail could light "producer" and
+ * "Wiki" at once while producer routes to the board — two "you are here"
+ * markers disagreeing inside a 216px column. Wearing a hat sends it on every
+ * request (see below); it changes what you are ALLOWED to do, not where you
+ * are. So it no longer moves you, and it gets a filled row instead of the gold
+ * edge rule that means "this is the page you are on".
  */
-const HAT_SURFACE: Record<string, string> = {
-  producer: 'board',
-  'art-director': 'art',
-}
-
-const surfaceForHat = (key: string): string => HAT_SURFACE[key] ?? 'wiki'
 
 export interface WorkspaceData {
   project: Project
@@ -88,9 +85,13 @@ function Workspace() {
     setActingAs({ actor: 'human:local', hat: activeHat, card: null })
   }, [activeHat])
 
+  // Toggling: clicking the hat you are wearing takes it off. A mode you cannot
+  // leave is a trap, and "no hat" is a legitimate state — it is how you look at
+  // the project without a scope narrowing what you can see.
+  // `null` takes the hat off outright — that is the topbar's ✕, which should not
+  // depend on which hat happens to be worn.
   const pickHat = (key: string | null) => {
-    setActiveHat(key)
-    if (key) navigate(`/p/${pid}/${surfaceForHat(key)}`)
+    setActiveHat((prev) => (key !== null && prev === key ? null : key))
   }
 
   if (loading || !project) {
@@ -113,18 +114,42 @@ function Workspace() {
           </div>
         </div>
 
-        <div className="rail-section kicker">Hats</div>
+        {/*
+          Adoption sits ABOVE the hats and outside them. No hat owns it — the
+          producer does not adopt the assets layer on behalf of the art
+          director. It is the frame every hat works inside, so it is the first
+          thing in the rail and it is scoped to the project, not to a role.
+        */}
+        <div className="rail-section kicker">Project</div>
         <div className="list">
+          <button
+            className={`list-item ${surface === 'adoption' ? 'active' : ''}`}
+            onClick={() => navigate(`/p/${pid}/adoption`)}
+          >
+            Adoption
+          </button>
+        </div>
+
+        <div className="rail-section kicker" id="rail-hats">
+          Hats
+        </div>
+        <div className="list" role="group" aria-labelledby="rail-hats">
           {hats.map((hat) => (
             <button
               key={hat.key}
-              className={`hat ${activeHat === hat.key ? 'active' : ''}`}
+              className="hat"
+              aria-pressed={activeHat === hat.key}
               onClick={() => pickHat(hat.key)}
               title={hat.description}
             >
-              <span className="hat-glyph">{hat.glyph}</span>
+              <span className="hat-glyph" aria-hidden="true">
+                {hat.glyph}
+              </span>
               <span className="hat-label">{hat.label}</span>
-              <span className={`dot ${hat.status}`} />
+              {/* Status by colour ALONE is unreadable to a third of colourblind
+                  users. The dot is decorative; the word carries the meaning. */}
+              <span className={`dot ${hat.status}`} aria-hidden="true" />
+              <span className="sr-only">{hat.status}</span>
             </button>
           ))}
         </div>
@@ -187,11 +212,12 @@ function Workspace() {
         </header>
 
         <div className="content">
+          {surface === 'adoption' && <AdoptionModule pid={pid} data={data} />}
           {surface === 'board' && <BoardModule pid={pid} data={data} />}
           {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
           {surface === 'art' && <ArtModule pid={pid} data={data} />}
           {surface === 'hats' && <HatsModule pid={pid} data={data} />}
-          {!['board', 'wiki', 'art', 'hats'].includes(surface) && (
+          {!['adoption', 'board', 'wiki', 'art', 'hats'].includes(surface) && (
             <EmptyState
               title="No such surface"
               what="That module is not installed in this project."

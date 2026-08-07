@@ -14,6 +14,7 @@
     "build": "node build.mjs"
   },
   "dependencies": {
+    "@starframe/cli": "workspace:^",
     "@starframe/core": "workspace:*",
     "@starframe/db": "workspace:*",
     "better-sqlite3": "^11.8.1",

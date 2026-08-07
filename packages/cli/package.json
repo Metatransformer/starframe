@@ -1,0 +1,26 @@
+{
+  "name": "@starframe/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./adoption": "./src/adoption.ts",
+    "./hero": "./src/hero.ts"
+  },
+  "bin": {
+    "starframe": "./bin/starframe.mjs"
+  },
+  "scripts": {
+    "start": "tsx --tsconfig ../../tsconfig.json src/index.ts"
+  },
+  "dependencies": {
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2"
+  }
+}

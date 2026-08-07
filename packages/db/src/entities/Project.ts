@@ -27,6 +27,17 @@ export class Project {
   @Column({ type: 'text', nullable: true })
   template!: string | null
 
+  /**
+   * Absolute path to the game repo this project is a lens on. Null until linked.
+   *
+   * Adoption state does NOT live here — it lives in `starframe.json` and
+   * `starframe-baseline.json` inside that repo, committed alongside the code they
+   * govern. Storing a copy in this database would create a second answer to "how
+   * much debt do we have", and the copy would be the one that was wrong.
+   */
+  @Column({ type: 'text', nullable: true, default: null })
+  repoPath!: string | null
+
   @Column({ type: 'text' })
   createdAt!: string
 

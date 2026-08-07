@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { newId, nowIso, type Project } from '@starframe/db'
 import { badRequest, notFound, type Ctx } from './context.js'
 import { logActivity } from './activity.js'
@@ -71,6 +73,38 @@ export async function setModules(
     action: 'project.modules',
     target: projectId,
     detail: { before, after: modules },
+  })
+  return saved
+}
+
+/**
+ * Point this project at a game repo on disk.
+ *
+ * Validated here rather than at read time so the failure lands where a human is
+ * looking: linking a path that has no `starframe.json` is a typo you fix in two
+ * seconds now, and a mysteriously empty Adoption ladder next week.
+ */
+export async function linkRepo(
+  ctx: Ctx,
+  projectId: string,
+  actor: Actor,
+  path: string | null,
+): Promise<Project> {
+  const project = await getProject(ctx, projectId)
+  const before = project.repoPath
+  const next = path?.trim() || null
+  if (next && !isAbsolute(next)) throw badRequest('the repo path must be absolute')
+  if (next && !existsSync(next)) throw badRequest(`no such directory: ${next}`)
+
+  project.repoPath = next
+  project.updatedAt = nowIso()
+  const saved = await ctx.projects.save(project)
+  await logActivity(ctx, projectId, {
+    actor: actor.id,
+    hatKey: null,
+    action: 'project.repo',
+    target: projectId,
+    detail: { before, after: next },
   })
   return saved
 }

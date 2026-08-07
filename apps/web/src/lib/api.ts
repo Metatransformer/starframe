@@ -11,8 +11,43 @@ export interface Project {
   schemaVersion: string
   modules: string[]
   template: string | null
+  /** Absolute path to the game repo this project is a lens on. Null until linked. */
+  repoPath: string | null
   createdAt: string
   updatedAt: string
+}
+
+/**
+ * One rung of the adoption ladder. Mirrors `@starframe/cli`'s `Rung` — hand-typed
+ * for the same reason the rest of this file is: the studio is a peer of the CLI
+ * over the store, not a privileged client that gets to import its internals.
+ */
+export interface Rung {
+  layer: string
+  label: string
+  governed: boolean
+  implemented: boolean
+  what: string
+  /** Priced in this layer's own units. Never a ratio, never a percentage. */
+  amount: number | null
+  clean: boolean
+  regression: number
+}
+
+export interface Adoption {
+  project: string
+  engine: string
+  engineLabel: string
+  rungs: Rung[]
+  grandfathered: number
+  green: boolean
+}
+
+export interface AdoptionResponse {
+  linked: boolean
+  repoPath: string | null
+  /** Null when the repo is linked but has no `starframe.json` yet. */
+  adoption: Adoption | null
 }
 
 export interface KindField {
@@ -210,6 +245,10 @@ export const api = {
     call<Project>('/projects', { method: 'POST', ...body({ name, template }) }),
   deleteProject: (pid: string) => call<void>(`/projects/${pid}`, { method: 'DELETE' }),
   stats: (pid: string) => call<Stats>(`/projects/${pid}/stats`),
+
+  adoption: (pid: string) => call<AdoptionResponse>(`/projects/${pid}/adoption`),
+  linkRepo: (pid: string, path: string | null) =>
+    call<Project>(`/projects/${pid}/repo`, { method: 'PATCH', ...body({ path }) }),
 
   kinds: (pid: string) => call<Kind[]>(`/projects/${pid}/kinds`),
   nodes: (pid: string, opts: { kind?: string; q?: string } = {}) =>
