@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Bold, Code, Heading2, ImagePlus, Italic, List, Quote } from 'lucide-react'
 import { api, type SearchHit } from './api.js'
 import { useUi } from './ui.js'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { cn } from '@/lib/utils'
 
 /**
  * THE WIKI EDITOR.
@@ -51,6 +55,16 @@ const BLOCKS: Array<{ label: string; hint: string; insert: string; caret?: numbe
 export function Editor({ pid, value, onChange, onSave, objectRef, placeholder, rows = 24 }: Props) {
   const area = useRef<HTMLTextAreaElement>(null)
   const menuEl = useRef<HTMLDivElement>(null)
+  /**
+   * The pending dismissal from `onBlur`.
+   *
+   * Blur has to wait long enough for a click on a menu row to land, but the
+   * wait is what makes it dangerous: focus can come back before it fires, and
+   * a timer nobody cancelled then closes a menu the user is actively using.
+   * Cancelling on focus is the difference between a menu that feels solid and
+   * one that occasionally vanishes for no reason the user can see.
+   */
+  const dismiss = useRef<number | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
   const [hits, setHits] = useState<SearchHit[]>([])
   const [cursor, setCursor] = useState(0)
@@ -269,30 +283,39 @@ export function Editor({ pid, value, onChange, onSave, objectRef, placeholder, r
   }
 
   return (
-    <div className={`editor ${dragging ? 'dropping' : ''}`}>
-      <div className="editor-bar">
-        <button className="ghost" onClick={() => wrap('**')} title="Bold  ⌘B">
-          <strong>B</strong>
-        </button>
-        <button className="ghost" onClick={() => wrap('*')} title="Italic  ⌘I">
-          <em>I</em>
-        </button>
-        <button className="ghost" onClick={() => wrap('`')} title="Code">
-          {'</>'}
-        </button>
-        <span className="bar-sep" />
-        <button className="ghost" onClick={() => wrap('## ', '')} title="Heading">
-          H2
-        </button>
-        <button className="ghost" onClick={() => wrap('- ', '')} title="List">
-          ⁃
-        </button>
-        <button className="ghost" onClick={() => wrap('> ', '')} title="Quote">
-          ❝
-        </button>
-        <span className="bar-sep" />
-        <button
-          className="ghost"
+    <div
+      className={cn(
+        'border-border bg-card flex flex-col overflow-hidden rounded-md border transition-colors',
+        // The drop target is the whole editor, and it says so. A drag that
+        // lands anywhere over the frame uploads.
+        dragging && 'border-primary',
+      )}
+    >
+      <div className="border-border flex shrink-0 flex-wrap items-center gap-0.5 border-b px-1.5 py-1">
+        <Button variant="ghost" size="icon-xs" onClick={() => wrap('**')} title="Bold  ⌘B">
+          <Bold />
+        </Button>
+        <Button variant="ghost" size="icon-xs" onClick={() => wrap('*')} title="Italic  ⌘I">
+          <Italic />
+        </Button>
+        <Button variant="ghost" size="icon-xs" onClick={() => wrap('`')} title="Code">
+          <Code />
+        </Button>
+        <Separator orientation="vertical" className="mx-1 !h-4" />
+        <Button variant="ghost" size="icon-xs" onClick={() => wrap('## ', '')} title="Heading">
+          <Heading2 />
+        </Button>
+        <Button variant="ghost" size="icon-xs" onClick={() => wrap('- ', '')} title="List">
+          <List />
+        </Button>
+        <Button variant="ghost" size="icon-xs" onClick={() => wrap('> ', '')} title="Quote">
+          <Quote />
+        </Button>
+        <Separator orientation="vertical" className="mx-1 !h-4" />
+        <Button
+          variant="ghost"
+          size="xs"
+          className="text-muted-foreground font-mono font-normal"
           onClick={() => {
             wrap('[[', ']]')
             window.requestAnimationFrame(syncMenu)
@@ -300,28 +323,31 @@ export function Editor({ pid, value, onChange, onSave, objectRef, placeholder, r
           title="Link to anything  ⌘K"
         >
           [[ ]]
-        </button>
-        <label className="ghost" style={{ cursor: 'pointer' }} title="Add an image">
-          ▣
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            style={{ display: 'none' }}
-            onChange={(e) => void upload([...(e.target.files ?? [])])}
-          />
-        </label>
-        <span className="spacer" />
-        {uploading && <span className="muted">uploading…</span>}
-        <span className="muted" style={{ fontSize: 11 }}>
-          {value.length} chars · type <code>[[</code> to link, <code>/</code> for blocks
+        </Button>
+        <Button variant="ghost" size="icon-xs" asChild title="Add an image">
+          <label className="cursor-pointer">
+            <ImagePlus />
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => void upload([...(e.target.files ?? [])])}
+            />
+          </label>
+        </Button>
+        <span className="flex-1" />
+        {uploading && <span className="text-muted-foreground text-xs">uploading…</span>}
+        <span className="text-subtle-foreground tabular text-[11px]">
+          {value.length} chars · type <code className="font-mono">[[</code> to link,{' '}
+          <code className="font-mono">/</code> for blocks
         </span>
       </div>
 
-      <div className="editor-body">
+      <div className="relative">
         <textarea
           ref={area}
-          className="editor-area mono"
+          className="placeholder:text-subtle-foreground block w-full resize-y bg-transparent px-3 py-2.5 font-mono text-[13px] leading-[1.65] outline-none"
           value={value}
           rows={rows}
           placeholder={placeholder ?? 'Write. Type [[ to reference anything in the project.'}
@@ -333,7 +359,16 @@ export function Editor({ pid, value, onChange, onSave, objectRef, placeholder, r
           onClick={syncMenu}
           onKeyUp={syncMenu}
           onKeyDown={onKeyDown}
-          onBlur={() => window.setTimeout(() => setMenu(null), 140)}
+          onFocus={() => {
+            if (dismiss.current !== null) window.clearTimeout(dismiss.current)
+            dismiss.current = null
+          }}
+          onBlur={() => {
+            dismiss.current = window.setTimeout(() => {
+              dismiss.current = null
+              setMenu(null)
+            }, 140)
+          }}
           onPaste={(e) => {
             const files = [...e.clipboardData.files]
             if (files.some((f) => f.type.startsWith('image/'))) {
@@ -354,44 +389,52 @@ export function Editor({ pid, value, onChange, onSave, objectRef, placeholder, r
         />
 
         {menu?.kind === 'ref' && (
-          <div className="menu arrive" ref={menuEl}>
-            <div className="menu-head kicker">
+          <div className="pop-menu arrive bottom-2 left-3" ref={menuEl}>
+            <div className="kicker px-2 py-1.5">
               {menu.query ? `link to “${menu.query}”` : 'link to anything'}
             </div>
-            {hits.length === 0 && <div className="menu-empty dim">nothing matches yet</div>}
+            {hits.length === 0 && (
+              <div className="text-muted-foreground px-2 py-1.5 text-[13px]">
+                nothing matches yet
+              </div>
+            )}
             {hits.map((hit, i) => (
               <button
                 key={hit.ref}
-                className={`menu-item ${i === cursor ? 'on' : ''}`}
+                type="button"
+                className="pop-item"
+                data-active={i === cursor || undefined}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   acceptRef(hit)
                 }}
                 onMouseEnter={() => setCursor(i)}
               >
-                <span className="menu-glyph">{hit.glyph}</span>
-                <span className="menu-label">{hit.title}</span>
-                <span className="muted mono">{hit.ref}</span>
+                <span className="glyph">{hit.glyph}</span>
+                <span className="label">{hit.title}</span>
+                <span className="meta">{hit.ref}</span>
               </button>
             ))}
           </div>
         )}
 
         {menu?.kind === 'slash' && blocks.length > 0 && (
-          <div className="menu arrive" ref={menuEl}>
-            <div className="menu-head kicker">insert</div>
+          <div className="pop-menu arrive bottom-2 left-3" ref={menuEl}>
+            <div className="kicker px-2 py-1.5">insert</div>
             {blocks.map((block, i) => (
               <button
                 key={block.label}
-                className={`menu-item ${i === cursor ? 'on' : ''}`}
+                type="button"
+                className="pop-item"
+                data-active={i === cursor || undefined}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   acceptBlock(block)
                 }}
                 onMouseEnter={() => setCursor(i)}
               >
-                <span className="menu-label">{block.label}</span>
-                <span className="muted mono">{block.hint}</span>
+                <span className="label">{block.label}</span>
+                <span className="meta">{block.hint}</span>
               </button>
             ))}
           </div>

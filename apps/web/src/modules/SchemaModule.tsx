@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { Plus, X } from 'lucide-react'
 import {
   api,
   type FieldType,
@@ -10,6 +11,26 @@ import {
 } from '../lib/api.js'
 import { EmptyState, useUi } from '../lib/ui.js'
 import type { WorkspaceData } from '../App.js'
+import { Cartridge } from '@/components/cartridge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { Textarea } from '@/components/ui/textarea'
 
 /**
  * THE SCHEMA EDITOR.
@@ -44,8 +65,43 @@ const FIELD_TYPES: Array<{ key: FieldType; label: string; what: string }> = [
   { key: 'image', label: 'Image', what: 'A single picture.' },
 ]
 
+/** Radix reserves '' for "nothing chosen", so "no link" needs its own key. */
+const NO_LINK = '__none__'
+const NEW_RELATION = '__new__'
+
 const isRefField = (t: FieldType): boolean => t === 'ref' || t === 'reflist'
 const hasOptions = (t: FieldType): boolean => t === 'select' || t === 'multiselect'
+
+/** A titled box in the type editor. */
+function Panel({
+  title,
+  action,
+  hint,
+  className,
+  children,
+}: {
+  title: string
+  action?: React.ReactNode
+  hint?: React.ReactNode
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <section className={`border-border bg-card rounded-md border p-3 ${className ?? ''}`}>
+      <div className="flex items-center gap-2 pb-2">
+        <span className="kicker">{title}</span>
+        <span className="flex-1" />
+        {action}
+      </div>
+      {hint && (
+        <p className="text-subtle-foreground mt-0 mb-2.5 max-w-[68ch] text-[11.5px] leading-snug">
+          {hint}
+        </p>
+      )}
+      {children}
+    </section>
+  )
+}
 
 export function SchemaModule({ pid, data }: { pid: string; data: WorkspaceData }) {
   const [params, setParams] = useSearchParams()
@@ -83,33 +139,44 @@ export function SchemaModule({ pid, data }: { pid: string; data: WorkspaceData }
   }
 
   return (
-    <div className="schema">
-      <aside className="schema-nav">
-        <div className="strip-head">
+    <div className="grid h-full min-h-0 grid-cols-[212px_1fr] gap-4">
+      <aside className="border-border flex min-h-0 flex-col gap-1 overflow-y-auto border-r pr-3">
+        <div className="flex items-center gap-2 pb-1">
           <span className="kicker">Types</span>
-          <span className="spacer" />
-          <button className="ghost tiny" onClick={() => void create()}>+ New type</button>
+          <span className="flex-1" />
+          <Button variant="ghost" size="xs" onClick={() => void create()}>
+            <Plus />
+            New type
+          </Button>
         </div>
         {types.map((t) => (
           <button
             key={t.key}
-            className={`nav-item ${t.key === selected ? 'active' : ''}`}
+            type="button"
+            data-active={t.key === selected || undefined}
+            className="hover:bg-accent/50 data-[active]:bg-accent data-[active]:text-foreground text-muted-foreground flex items-center gap-2 rounded-sm px-1.5 py-1 text-left text-[13px]"
             onClick={() => setParams({ type: t.key })}
           >
-            <span className="nav-glyph">{t.glyph}</span>
-            <span style={{ flex: 1, textAlign: 'left' }}>{t.labelPlural}</span>
-            <span className="muted mono">{t.objectCount}</span>
+            <Cartridge name={t.key} glyph={t.glyph} size={14} />
+            <span className="min-w-0 flex-1 truncate">{t.labelPlural}</span>
+            <span className="tabular text-subtle-foreground font-mono text-[11px]">
+              {t.objectCount}
+            </span>
           </button>
         ))}
       </aside>
 
-      <section className="schema-main">
+      <section className="min-h-0 overflow-y-auto pr-1">
         {!type ? (
           <EmptyState
             title="Define what kinds of things exist"
             what="A type is the shape of a page: its fields, its starting template, the capabilities it declares, and which roles may write it. Every project starts from a template and diverges from there — that divergence is the point."
             cli="starframe type new vehicle"
-            action={<button className="primary" onClick={() => void create()}>New type</button>}
+            action={
+              <Button size="sm" onClick={() => void create()}>
+                New type
+              </Button>
+            }
           />
         ) : (
           <TypeEditor
@@ -249,87 +316,100 @@ function TypeEditor({
     toast(`"${made.label}" is now part of this project's vocabulary`)
   }
 
+  const groupListId = `sf-groups-${type.key}`
+
   return (
-    <div className="type-editor">
-      <header className="page-head">
-        <div className="page-title-row">
-          <input
-            className="glyph-input"
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <Input
+            className="size-9 shrink-0 p-0 text-center !text-[18px]"
             value={draft.glyph}
             maxLength={2}
             onChange={(e) => set('glyph', e.target.value)}
             title="Glyph"
           />
-          <input
-            className="page-title-input"
+          <Input
             value={draft.label}
             onChange={(e) => set('label', e.target.value)}
+            className="font-display h-9 max-w-[24ch] !text-[22px] font-semibold"
           />
-          <span className="spacer" />
-          <button className="ghost" onClick={() => void rename()}>Rename key</button>
-          <button className="ghost danger" onClick={() => void remove()} disabled={type.objectCount > 0}>
+          <span className="flex-1" />
+          <Button variant="ghost" size="sm" onClick={() => void rename()}>
+            Rename key
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground hover:text-destructive"
+            onClick={() => void remove()}
+            disabled={type.objectCount > 0}
+          >
             Delete
-          </button>
-          <button className="primary" onClick={() => void save()} disabled={!dirty || saving}>
+          </Button>
+          <Button size="sm" onClick={() => void save()} disabled={!dirty || saving}>
             {saving ? 'Saving…' : 'Save'}
-          </button>
+          </Button>
         </div>
-        <div className="page-meta">
-          <code className="muted">type:{type.key}</code>
-          <span className="dim">
+        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+          <code className="text-subtle-foreground font-mono">type:{type.key}</code>
+          <span className="tabular">
             {type.objectCount} page{type.objectCount === 1 ? '' : 's'} · from {type.source}
           </span>
-          {type.objectCount > 0 && <span className="dim">delete is blocked while pages use it</span>}
+          {type.objectCount > 0 && <span>delete is blocked while pages use it</span>}
         </div>
       </header>
 
-      <div className="type-grid">
-        <div className="panel">
-          <div className="kicker panel-head">Naming</div>
-          <div className="form">
-            <label>
-              Plural
-              <input value={draft.labelPlural} onChange={(e) => set('labelPlural', e.target.value)} />
-            </label>
-            <label>
-              Nav group
-              <input
+      <div className="grid gap-3 xl:grid-cols-3">
+        <Panel title="Naming">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-[12.5px] font-normal">Plural</Label>
+              <Input
+                size="sm"
+                value={draft.labelPlural}
+                onChange={(e) => set('labelPlural', e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-[12.5px] font-normal">Nav group</Label>
+              <Input
+                size="sm"
                 value={draft.group}
-                list="gs-groups"
+                list={groupListId}
                 onChange={(e) => set('group', e.target.value)}
               />
-              <datalist id="gs-groups">
+              <datalist id={groupListId}>
                 {[...new Set(allTypes.map((t) => t.group))].map((g) => (
                   <option key={g} value={g} />
                 ))}
               </datalist>
-              <span className="hint dim">
+              <span className="text-subtle-foreground text-[11.5px]">
                 Just the heading it sits under in the wiki. Grants nothing.
               </span>
-            </label>
-            <label>
-              Description
-              <textarea
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-[12.5px] font-normal">Description</Label>
+              <Textarea
                 rows={2}
+                className="text-[13px]"
                 value={draft.description}
                 onChange={(e) => set('description', e.target.value)}
               />
-            </label>
+            </div>
           </div>
-        </div>
+        </Panel>
 
-        <div className="panel">
-          <div className="kicker panel-head">Capabilities</div>
-          <p className="hint dim" style={{ padding: '0 10px' }}>
-            What this type can do. A module claims a capability — it never names a type — so
-            declaring one here is how a type joins a feature without either side importing the
-            other.
-          </p>
-          <div className="checks stacked">
+        <Panel
+          title="Capabilities"
+          hint="What this type can do. A module claims a capability — it never names a type — so declaring one here is how a type joins a feature without either side importing the other."
+        >
+          <div className="flex flex-col gap-2">
             {traits.map((trait) => (
-              <label key={trait.key} className="check">
+              <label key={trait.key} className="flex items-start gap-2 text-[13px]">
                 <input
                   type="checkbox"
+                  className="mt-0.5 accent-[var(--primary)]"
                   checked={draft.traits.includes(trait.key)}
                   onChange={(e) =>
                     set(
@@ -341,27 +421,26 @@ function TypeEditor({
                   }
                 />
                 <span>
-                  <strong>{trait.label}</strong>
-                  <span className="dim"> — {trait.what}</span>
+                  <strong className="font-medium">{trait.label}</strong>
+                  <span className="text-muted-foreground"> — {trait.what}</span>
                 </span>
               </label>
             ))}
           </div>
-        </div>
+        </Panel>
 
-        <div className="panel">
-          <div className="kicker panel-head">Who may write it</div>
-          <p className="hint dim" style={{ padding: '0 10px' }}>
-            This edits the roles' scopes, which is where permission actually lives. Nothing on the
-            type itself grants access.
-          </p>
-          <div className="checks stacked">
+        <Panel
+          title="Who may write it"
+          hint="This edits the roles' scopes, which is where permission actually lives. Nothing on the type itself grants access."
+        >
+          <div className="flex flex-col gap-2">
             {roles.map((role) => {
               const wildcard = type.wildcardRoles.includes(role.key)
               return (
-                <label key={role.key} className="check">
+                <label key={role.key} className="flex items-center gap-2 text-[13px]">
                   <input
                     type="checkbox"
+                    className="accent-[var(--primary)]"
                     checked={wildcard || writeRoles.includes(role.key)}
                     disabled={wildcard}
                     onChange={(e) =>
@@ -374,20 +453,23 @@ function TypeEditor({
                   />
                   <span>
                     {role.label}
-                    {wildcard && <span className="dim"> — writes everything</span>}
+                    {wildcard && (
+                      <span className="text-muted-foreground"> — writes everything</span>
+                    )}
                   </span>
                 </label>
               )
             })}
           </div>
-        </div>
+        </Panel>
 
-        <div className="panel wide">
-          <div className="strip-head">
-            <span className="kicker">Fields</span>
-            <span className="spacer" />
-            <button
-              className="ghost tiny"
+        <Panel
+          title="Fields"
+          className="xl:col-span-3"
+          action={
+            <Button
+              variant="ghost"
+              size="xs"
               onClick={() =>
                 set('fields', [
                   ...draft.fields,
@@ -395,137 +477,191 @@ function TypeEditor({
                 ])
               }
             >
-              + Add field
-            </button>
-          </div>
-          {draft.fields.length === 0 && (
-            <p className="dim" style={{ padding: '0 10px 10px' }}>
-              No fields. The body is still free-form markdown — fields are for the facts you want to
-              filter, compare and link on.
+              <Plus />
+              Add field
+            </Button>
+          }
+        >
+          {draft.fields.length === 0 ? (
+            <p className="text-muted-foreground m-0 text-[13px]">
+              No fields. The body is still free-form markdown — fields are for the facts you want
+              to filter, compare and link on.
             </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-[18%]">Label</TableHead>
+                    <TableHead className="w-[16%]">Key</TableHead>
+                    <TableHead className="w-[16%]">Type</TableHead>
+                    <TableHead>Details</TableHead>
+                    <TableHead className="w-[110px]" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {draft.fields.map((field, i) => (
+                    <TableRow key={i}>
+                      <TableCell>
+                        <Input
+                          size="sm"
+                          value={field.label}
+                          onChange={(e) => setField(i, { label: e.target.value })}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Input
+                          size="sm"
+                          className="font-mono"
+                          value={field.key}
+                          onChange={(e) => setField(i, { key: e.target.value })}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Select
+                          value={field.type}
+                          onValueChange={(v) => setField(i, { type: v as FieldType })}
+                        >
+                          <SelectTrigger size="sm" className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {FIELD_TYPES.map((t) => (
+                              <SelectItem key={t.key} value={t.key}>
+                                {t.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </TableCell>
+                      <TableCell>
+                        {hasOptions(field.type) && (
+                          <Input
+                            size="sm"
+                            placeholder="option, option, option"
+                            value={(field.options ?? []).join(', ')}
+                            onChange={(e) =>
+                              setField(i, {
+                                options: e.target.value
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean),
+                              })
+                            }
+                          />
+                        )}
+                        {isRefField(field.type) && (
+                          <div className="flex flex-wrap items-start gap-2">
+                            <select
+                              multiple
+                              size={3}
+                              className="border-input bg-transparent rounded-md border px-1.5 py-1 text-[12.5px] outline-none"
+                              value={field.refTypes ?? []}
+                              onChange={(e) =>
+                                setField(i, {
+                                  refTypes: [...e.target.selectedOptions].map((o) => o.value),
+                                })
+                              }
+                            >
+                              {allTypes.map((t) => (
+                                <option key={t.key} value={t.key}>
+                                  {t.labelPlural}
+                                </option>
+                              ))}
+                            </select>
+                            <Select
+                              value={field.relation ?? NO_LINK}
+                              onValueChange={(v) => {
+                                if (v === NEW_RELATION) void coinRelation(i)
+                                else setField(i, { relation: v === NO_LINK ? undefined : v })
+                              }}
+                            >
+                              <SelectTrigger
+                                size="sm"
+                                className="w-[200px]"
+                                title="Filling this field also writes a real link with this relation"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={NO_LINK}>no link</SelectItem>
+                                {relationOptions.map((r) => (
+                                  <SelectItem key={r.key} value={r.key}>
+                                    also links: {r.label}
+                                  </SelectItem>
+                                ))}
+                                <SelectItem value={NEW_RELATION}>+ new relation…</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        )}
+                        {!hasOptions(field.type) && !isRefField(field.type) && (
+                          <Input
+                            size="sm"
+                            placeholder="help text"
+                            value={field.help ?? ''}
+                            onChange={(e) => setField(i, { help: e.target.value || undefined })}
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <label
+                            className="text-muted-foreground flex items-center gap-1 text-[11.5px]"
+                            title="Show in lists and previews"
+                          >
+                            <input
+                              type="checkbox"
+                              className="accent-[var(--primary)]"
+                              checked={Boolean(field.summary)}
+                              onChange={(e) => setField(i, { summary: e.target.checked })}
+                            />
+                            sum
+                          </label>
+                          <Button
+                            variant="ghost"
+                            size="icon-xs"
+                            className="text-muted-foreground hover:text-destructive"
+                            aria-label={`Remove ${field.label}`}
+                            onClick={() =>
+                              set(
+                                'fields',
+                                draft.fields.filter((_, j) => j !== i),
+                              )
+                            }
+                          >
+                            <X />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
-          <table className="field-table">
-            <thead>
-              <tr>
-                <th>Label</th>
-                <th>Key</th>
-                <th>Type</th>
-                <th>Details</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {draft.fields.map((field, i) => (
-                <tr key={i}>
-                  <td>
-                    <input value={field.label} onChange={(e) => setField(i, { label: e.target.value })} />
-                  </td>
-                  <td>
-                    <input
-                      className="mono"
-                      value={field.key}
-                      onChange={(e) => setField(i, { key: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <select
-                      value={field.type}
-                      onChange={(e) => setField(i, { type: e.target.value as FieldType })}
-                    >
-                      {FIELD_TYPES.map((t) => (
-                        <option key={t.key} value={t.key}>{t.label}</option>
-                      ))}
-                    </select>
-                  </td>
-                  <td>
-                    {hasOptions(field.type) && (
-                      <input
-                        placeholder="option, option, option"
-                        value={(field.options ?? []).join(', ')}
-                        onChange={(e) =>
-                          setField(i, {
-                            options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
-                          })
-                        }
-                      />
-                    )}
-                    {isRefField(field.type) && (
-                      <div className="ref-field-config">
-                        <select
-                          multiple
-                          size={3}
-                          value={field.refTypes ?? []}
-                          onChange={(e) =>
-                            setField(i, {
-                              refTypes: [...e.target.selectedOptions].map((o) => o.value),
-                            })
-                          }
-                        >
-                          {allTypes.map((t) => (
-                            <option key={t.key} value={t.key}>{t.labelPlural}</option>
-                          ))}
-                        </select>
-                        <select
-                          value={field.relation ?? ''}
-                          onChange={(e) => {
-                            if (e.target.value === '__new__') void coinRelation(i)
-                            else setField(i, { relation: e.target.value || undefined })
-                          }}
-                          title="Filling this field also writes a real link with this relation"
-                        >
-                          <option value="">no link</option>
-                          {relationOptions.map((r) => (
-                            <option key={r.key} value={r.key}>also links: {r.label}</option>
-                          ))}
-                          <option value="__new__">+ new relation…</option>
-                        </select>
-                      </div>
-                    )}
-                    {!hasOptions(field.type) && !isRefField(field.type) && (
-                      <input
-                        placeholder="help text"
-                        value={field.help ?? ''}
-                        onChange={(e) => setField(i, { help: e.target.value || undefined })}
-                      />
-                    )}
-                  </td>
-                  <td className="field-row-actions">
-                    <label className="check" title="Show in lists and previews">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(field.summary)}
-                        onChange={(e) => setField(i, { summary: e.target.checked })}
-                      />
-                      sum
-                    </label>
-                    <button
-                      className="ghost tiny danger"
-                      onClick={() => set('fields', draft.fields.filter((_, j) => j !== i))}
-                    >
-                      ×
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        </Panel>
 
-        <div className="panel wide">
-          <div className="kicker panel-head">Page template</div>
-          <p className="hint dim" style={{ padding: '0 10px' }}>
-            What a new page of this type starts with, so nobody faces a blank box. Use{' '}
-            <code>{'{{title}}'}</code>, <code>{'{{date}}'}</code> and{' '}
-            <code>{'{{field.key}}'}</code>.
-          </p>
-          <textarea
-            className="mono template-input"
+        <Panel
+          title="Page template"
+          className="xl:col-span-3"
+          hint={
+            <>
+              What a new page of this type starts with, so nobody faces a blank box. Use{' '}
+              <code className="bg-muted rounded-sm px-1 font-mono">{'{{title}}'}</code>,{' '}
+              <code className="bg-muted rounded-sm px-1 font-mono">{'{{date}}'}</code> and{' '}
+              <code className="bg-muted rounded-sm px-1 font-mono">{'{{field.key}}'}</code>.
+            </>
+          }
+        >
+          <Textarea
+            className="font-mono text-[12.5px]"
             rows={8}
             value={draft.bodyTemplate}
             placeholder={'## Overview\n\n\n## Details\n'}
             onChange={(e) => set('bodyTemplate', e.target.value)}
           />
-        </div>
+        </Panel>
       </div>
     </div>
   )

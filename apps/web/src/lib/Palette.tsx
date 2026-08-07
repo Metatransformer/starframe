@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Search } from 'lucide-react'
 import { api, type RefEntity, type SearchHit } from './api.js'
 import { refHref } from './refs.js'
+import { Button } from '@/components/ui/button'
 
 /**
  * ⌘K — search across the whole address space.
@@ -108,18 +110,33 @@ export function Palette({ pid }: { pid: string }) {
 
   if (!open) {
     return (
-      <button className="ghost palette-hint" onClick={() => setOpen(true)} title="Search  ⌘K">
-        Search <kbd>⌘K</kbd>
-      </button>
+      <Button
+        variant="outline"
+        size="sm"
+        className="text-muted-foreground gap-2 font-normal"
+        onClick={() => setOpen(true)}
+      >
+        <Search className="size-3.5" />
+        Search
+        <kbd className="bg-muted text-subtle-foreground rounded-sm px-1 font-mono text-[11px]">
+          ⌘K
+        </kbd>
+      </Button>
     )
   }
 
   return (
-    <div className="scrim" onClick={() => setOpen(false)}>
-      <div className="palette arrive" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="fixed inset-0 z-50 flex justify-center bg-black/60 pt-[12vh]"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="bg-popover border-border arrive flex h-fit max-h-[70vh] w-[min(640px,92vw)] flex-col overflow-hidden rounded-lg border shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <input
           ref={input}
-          className="palette-input"
+          className="border-border placeholder:text-subtle-foreground h-11 border-b bg-transparent px-3.5 text-[14px] outline-none"
           value={query}
           placeholder="Search pages, cards, art, prompts, types…  or paste a ref"
           onChange={(e) => setQuery(e.target.value)}
@@ -139,45 +156,67 @@ export function Palette({ pid }: { pid: string }) {
           }}
         />
 
-        <div className="palette-filters">
+        <div className="border-border flex shrink-0 gap-1 border-b px-2 py-1.5">
           {FILTERS.map((f) => (
-            <button
+            <Button
               key={f.key}
-              className={`pill ${filter === f.key ? 'on' : ''}`}
+              variant="ghost"
+              size="xs"
+              data-active={filter === f.key || undefined}
+              className="text-muted-foreground data-[active]:bg-accent data-[active]:text-foreground font-normal"
               onClick={() => setFilter(f.key)}
             >
               {f.label}
-            </button>
+            </Button>
           ))}
         </div>
 
-        <div className="palette-results">
+        <div className="min-h-0 flex-1 overflow-y-auto p-1">
           {!query.trim() && (
-            <div className="menu-empty dim">
-              Type to search everything. <code>#412</code> jumps to a card,{' '}
-              <code>character:main/aldric</code> to a page.
-            </div>
+            <p className="text-muted-foreground m-0 px-3 py-6 text-[13px]">
+              Type to search everything.{' '}
+              <code className="bg-muted rounded-sm px-1 font-mono text-xs">#412</code> jumps to a
+              card,{' '}
+              <code className="bg-muted rounded-sm px-1 font-mono text-xs">
+                character:main/aldric
+              </code>{' '}
+              to a page.
+            </p>
           )}
           {query.trim() && hits.length === 0 && !busy && (
-            <div className="menu-empty dim">Nothing matches “{query}”.</div>
+            <p className="text-muted-foreground m-0 px-3 py-6 text-[13px]">
+              Nothing matches “{query}”.
+            </p>
           )}
           {hits.map((hit, i) => (
             <button
               key={hit.ref}
-              className={`palette-hit ${i === cursor ? 'on' : ''}`}
+              type="button"
+              data-active={i === cursor || undefined}
+              className="data-[active]:bg-accent flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left"
               onMouseEnter={() => setCursor(i)}
               onClick={() => go(hit)}
             >
               {hit.thumb ? (
-                <img className="hit-thumb" src={hit.thumb} alt="" />
+                <img
+                  className="art-mat size-7 shrink-0 object-cover"
+                  src={hit.thumb}
+                  alt=""
+                />
               ) : (
-                <span className="hit-glyph">{hit.glyph}</span>
+                <span className="text-muted-foreground flex size-7 shrink-0 items-center justify-center text-[15px]">
+                  {hit.glyph}
+                </span>
               )}
-              <span className="hit-text">
-                <span className="hit-title">{hit.title}</span>
-                {hit.snippet && <span className="hit-snippet dim">{hit.snippet}</span>}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[13px]">{hit.title}</span>
+                {hit.snippet && (
+                  <span className="text-muted-foreground truncate text-xs">{hit.snippet}</span>
+                )}
               </span>
-              <span className="hit-meta muted mono">{hit.subtitle}</span>
+              <span className="text-subtle-foreground shrink-0 font-mono text-[11px]">
+                {hit.subtitle}
+              </span>
             </button>
           ))}
         </div>

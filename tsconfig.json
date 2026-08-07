@@ -22,7 +22,14 @@
     // whole workspace rather than per-package: tsx resolves one tsconfig from
     // cwd and applies it only to files matching this `include`.
     "experimentalDecorators": true,
-    "emitDecoratorMetadata": false
+    "emitDecoratorMetadata": false,
+
+    // The web app's `@/` alias. It is declared in apps/web/tsconfig.json and in
+    // the Vite config, but this root config also `include`s apps/*/src, so a
+    // typecheck run from the repo root (or from a package with no tsconfig of
+    // its own, like apps/desktop) resolves those imports through here.
+    "baseUrl": ".",
+    "paths": { "@/*": ["./apps/web/src/*"] }
   },
   "include": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx", "apps/*/src/**/*.ts", "apps/*/src/**/*.tsx"]
 }

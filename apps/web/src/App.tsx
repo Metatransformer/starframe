@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { ChevronLeft, X } from 'lucide-react'
 import { api, setActingAs, type Project, type Role, type Stats, type TypeWithUsage } from './lib/api.js'
-import { EmptyState, UiProvider, useUi } from './lib/ui.js'
+import { EmptyState, StatusDot, UiProvider, useUi } from './lib/ui.js'
 import { RefProvider, forgetResolved } from './lib/refs.js'
 import { Palette } from './lib/Palette.js'
 import { ProjectPicker } from './screens/ProjectPicker.js'
@@ -10,6 +11,12 @@ import { SchemaModule } from './modules/SchemaModule.js'
 import { ArtModule } from './modules/ArtModule.js'
 import { BoardModule } from './modules/BoardModule.js'
 import { RolesModule } from './modules/RolesModule.js'
+import { Cartridge } from '@/components/cartridge'
+import { StarMark } from '@/components/logo'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { cn } from '@/lib/utils'
 
 export function App() {
   return (
@@ -36,12 +43,13 @@ const ROLE_SURFACE: Record<string, string> = {
   'art-director': 'art',
 }
 
-const SURFACES: Array<[string, string]> = [
-  ['board', 'Board'],
-  ['wiki', 'Wiki'],
-  ['art', 'Art Studio'],
-  ['schema', 'Schema'],
-  ['roles', 'Crew & Scopes'],
+/** `[key, label, cartridge plate]`. The plate is drawn, never the label. */
+const SURFACES: Array<[string, string, string]> = [
+  ['board', 'Board', 'producer'],
+  ['wiki', 'Wiki', 'doc'],
+  ['art', 'Art Studio', 'art-director'],
+  ['schema', 'Schema', 'node'],
+  ['roles', 'Crew & Scopes', 'character'],
 ]
 
 export interface WorkspaceData {
@@ -52,6 +60,12 @@ export interface WorkspaceData {
   activeRole: string | null
   reload: () => void
 }
+
+/** The one rail-button shape, shared by roles and surfaces so they read as one list. */
+const railItem = cn(
+  'w-full justify-start gap-2 px-2 font-normal',
+  'data-[active]:bg-accent data-[active]:text-foreground',
+)
 
 function Workspace() {
   const { pid = '', surface = 'board' } = useParams()
@@ -103,96 +117,129 @@ function Workspace() {
   }
 
   if (loading || !project) {
-    return (
-      <div className="content">
-        <p className="dim">Loading…</p>
-      </div>
-    )
+    return <div className="text-muted-foreground p-4 text-[13px]">Loading…</div>
   }
 
   const data: WorkspaceData = { project, types, roles, stats, activeRole, reload }
 
   return (
     <RefProvider projectId={pid}>
-      <div className="app">
-        <nav className="rail">
-          <div className="rail-head">
-            <div className="rail-title">{project.name}</div>
-            <div className="kicker" style={{ marginTop: 3 }}>{project.template ?? 'blank'}</div>
+      <div className="grid h-full grid-cols-[228px_1fr] overflow-hidden">
+        <nav className="border-border bg-card flex min-h-0 flex-col gap-1 overflow-y-auto border-r px-2 py-3">
+          <div className="flex items-center gap-2 px-2 pb-2">
+            <StarMark size={18} frame={false} />
+            <div className="min-w-0">
+              <div className="truncate text-[13px] leading-tight font-medium">{project.name}</div>
+              <div className="kicker mt-1">{project.template ?? 'blank'}</div>
+            </div>
           </div>
 
-          <div className="rail-section kicker">Roles</div>
-          <div className="list">
-            {roles.map((role) => (
-              <button
-                key={role.key}
-                className={`hat ${activeRole === role.key ? 'active' : ''}`}
-                onClick={() => pickRole(role.key)}
-                title={role.description}
-              >
-                <span className="hat-glyph">{role.glyph}</span>
-                <span className="hat-label">{role.label}</span>
-                <span className={`dot ${role.status}`} />
-              </button>
-            ))}
-          </div>
+          <Separator className="my-1" />
 
-          <div className="rail-section kicker">Surfaces</div>
-          <div className="list">
-            {SURFACES.map(([key, label]) => (
-              <button
-                key={key}
-                className={`list-item ${surface === key ? 'active' : ''}`}
-                onClick={() => navigate(`/p/${pid}/${key}`)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <div className="kicker px-2 pt-2 pb-1.5">Roles</div>
+          {roles.map((role) => (
+            <Button
+              key={role.key}
+              variant="ghost"
+              size="sm"
+              data-active={activeRole === role.key || undefined}
+              onClick={() => pickRole(role.key)}
+              title={role.description}
+              className={railItem}
+            >
+              <Cartridge
+                name={role.key}
+                glyph={role.glyph}
+                className={activeRole === role.key ? 'text-primary' : 'text-muted-foreground'}
+              />
+              <span className="min-w-0 flex-1 truncate text-left">{role.label}</span>
+              <StatusDot status={role.status} title={`${role.label}: ${role.status}`} />
+            </Button>
+          ))}
 
-          <div style={{ flex: 1 }} />
-          <div className="rail-section">
-            <button className="ghost" style={{ width: '100%' }} onClick={() => navigate('/')}>
-              ← All projects
-            </button>
-          </div>
+          <div className="kicker px-2 pt-4 pb-1.5">Surfaces</div>
+          {SURFACES.map(([key, label, plate]) => (
+            <Button
+              key={key}
+              variant="ghost"
+              size="sm"
+              data-active={surface === key || undefined}
+              onClick={() => navigate(`/p/${pid}/${key}`)}
+              className={railItem}
+            >
+              <Cartridge
+                name={plate}
+                className={surface === key ? 'text-primary' : 'text-muted-foreground'}
+              />
+              <span className="flex-1 text-left">{label}</span>
+            </Button>
+          ))}
+
+          <div className="flex-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground w-full justify-start gap-2 px-2 font-normal"
+            onClick={() => navigate('/')}
+          >
+            <ChevronLeft className="size-3.5" />
+            All projects
+          </Button>
         </nav>
 
-        <div className="main">
-          <header className="topbar">
+        <div className="flex min-w-0 flex-col overflow-hidden">
+          <header className="border-border flex h-11 shrink-0 items-center gap-2 border-b px-3">
             <span className="kicker">{surface}</span>
+
             {activeRole && (
-              <span className="badge" style={{ borderColor: 'var(--accent-dim)' }}>
-                acting as: {roles.find((r) => r.key === activeRole)?.label}
-                <button
-                  className="ghost"
-                  style={{ padding: '0 0 0 8px', fontSize: 11 }}
+              <Badge variant="outline" className="border-primary/50 gap-1 pr-1">
+                <span className="text-muted-foreground">acting as</span>
+                {roles.find((r) => r.key === activeRole)?.label}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="size-4 rounded-sm"
+                  aria-label="Stop acting as this role"
                   onClick={() => pickRole(null)}
                 >
-                  ✕
-                </button>
-              </span>
+                  <X />
+                </Button>
+              </Badge>
             )}
-            <span className="spacer" />
+
+            <span className="flex-1" />
+
             <Palette pid={pid} />
+
             {stats && (
               <>
-                <span className="badge">{stats.objects} pages</span>
-                <span className="badge">{stats.assets} images</span>
-                <span
-                  className="badge"
-                  style={stats.brokenLinks ? { color: 'var(--fail)', borderColor: 'var(--fail)' } : {}}
+                <Badge variant="outline" className="tabular font-mono">
+                  {stats.objects} pages
+                </Badge>
+                <Badge variant="outline" className="tabular font-mono">
+                  {stats.assets} images
+                </Badge>
+                <Badge
+                  variant="outline"
                   title="References that point at something not written yet — usually a to-do"
+                  className={cn(
+                    'tabular font-mono',
+                    stats.brokenLinks > 0 && 'border-[var(--fail)] text-[var(--fail)]',
+                  )}
                 >
                   {stats.brokenLinks} unwritten
-                </span>
-                <span className="badge">${stats.spentToday.toFixed(2)} today</span>
+                </Badge>
+                <Badge variant="outline" className="tabular font-mono">
+                  ${stats.spentToday.toFixed(2)} today
+                </Badge>
               </>
             )}
-            <span className="badge">{store}</span>
+            <Badge variant="outline" className="text-subtle-foreground font-mono">
+              {store}
+            </Badge>
           </header>
 
-          <div className="content">
+          <div className="min-h-0 flex-1 overflow-auto p-4">
             {surface === 'board' && <BoardModule pid={pid} data={data} />}
             {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
             {surface === 'art' && <ArtModule pid={pid} data={data} />}
@@ -207,7 +254,13 @@ function Workspace() {
             )}
           </div>
 
-          <CrewStrip pid={pid} roles={roles} onTake={reload} activeRole={activeRole} onHold={pickRole} />
+          <CrewStrip
+            pid={pid}
+            roles={roles}
+            onTake={reload}
+            activeRole={activeRole}
+            onHold={pickRole}
+          />
         </div>
       </div>
     </RefProvider>
@@ -241,27 +294,36 @@ function CrewStrip({
   }
 
   return (
-    <div className="crew">
+    <div className="border-border bg-card flex shrink-0 items-center gap-1 overflow-x-auto border-t px-2 py-1.5">
       {roles.map((role) => (
-        <button
+        <Button
           key={role.key}
-          className="crew-item"
+          variant="ghost"
+          size="sm"
+          data-active={activeRole === role.key || undefined}
           onClick={() => void take(role.key)}
           title={
             role.holderType === 'unassigned'
               ? `Take the ${role.label} role`
               : `Take the ${role.label} role from ${role.holderRef}`
           }
-          style={activeRole === role.key ? { color: 'var(--ink)', background: 'var(--panel)' } : {}}
+          className={cn(
+            'text-muted-foreground shrink-0 gap-2 px-2 font-normal',
+            'data-[active]:bg-accent data-[active]:text-foreground',
+          )}
         >
-          <span className={`dot ${role.status}`} />
-          <span>{role.glyph}</span>
-          <span style={{ fontSize: 12 }}>{role.label}</span>
-          <span className="mono muted">
+          <StatusDot status={role.status} />
+          <Cartridge name={role.key} glyph={role.glyph} size={14} />
+          <span className="text-[12px]">{role.label}</span>
+          <span className="text-subtle-foreground font-mono text-[11px]">
             {role.holderType === 'unassigned' ? 'free' : (role.holderRef ?? role.holderType)}
           </span>
-          {role.spentToday > 0 && <span className="mono muted">${role.spentToday.toFixed(2)}</span>}
-        </button>
+          {role.spentToday > 0 && (
+            <span className="tabular text-subtle-foreground font-mono text-[11px]">
+              ${role.spentToday.toFixed(2)}
+            </span>
+          )}
+        </Button>
       ))}
     </div>
   )

@@ -1,10 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { Copy, Plus, Star, Trash2, Upload } from 'lucide-react'
 import type { WorkspaceData } from '../App.js'
 import { api, assetSrc, type Asset, type GameObject, type Prompt } from '../lib/api.js'
 import { EmptyState, relativeTime, useUi } from '../lib/ui.js'
 import { RefChip, useRefs } from '../lib/refs.js'
 import { RefPicker } from '../lib/RefPicker.js'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+
+/** Radix reserves '' for "nothing chosen", so "no choice" needs its own key. */
+const NONE = '__none__'
 
 const SHOTS = [
   '',
@@ -25,6 +43,25 @@ const LIGHTING = [
   'torchlit interior',
   'flat neutral studio light',
 ]
+
+/** A labelled control in the prompt composer. */
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string
+  hint?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label className="text-[12.5px] font-normal">{label}</Label>
+      {children}
+      {hint && <span className="text-subtle-foreground text-[11.5px] leading-snug">{hint}</span>}
+    </div>
+  )
+}
 
 /**
  * THE ART STUDIO.
@@ -123,23 +160,28 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
   }
 
   return (
-    <div className="stack">
-      <div className="row">
-        <h1 style={{ margin: 0 }}>Art studio</h1>
-        <span className="spacer" style={{ flex: 1 }} />
-        <div className="tabs">
-          <button className={`pill ${tab === 'library' ? 'on' : ''}`} onClick={() => setTab('library')}>
-            Library <span className="muted">{assets.length}</span>
-          </button>
-          <button className={`pill ${tab === 'prompts' ? 'on' : ''}`} onClick={() => setTab('prompts')}>
-            Prompts <span className="muted">{prompts.length}</span>
-          </button>
-        </div>
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <h1>Art studio</h1>
+        <span className="flex-1" />
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'library' | 'prompts')}>
+          <TabsList>
+            <TabsTrigger value="library">
+              Library <span className="tabular text-subtle-foreground">{assets.length}</span>
+            </TabsTrigger>
+            <TabsTrigger value="prompts">
+              Prompts <span className="tabular text-subtle-foreground">{prompts.length}</span>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
 
       {tab === 'library' && (
         <div
-          className={`library ${dragging ? 'dropping' : ''}`}
+          className={cn(
+            'flex flex-col gap-3 rounded-md border border-dashed p-3 transition-colors',
+            dragging ? 'border-primary bg-accent/40' : 'border-border',
+          )}
           onDragOver={(e) => {
             e.preventDefault()
             setDragging(true)
@@ -151,16 +193,19 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
             void upload([...e.dataTransfer.files])
           }}
         >
-          <div className="strip-head">
+          <div className="flex items-center gap-2">
             <span className="kicker">Every image in the project</span>
-            <span className="spacer" />
-            <button className="ghost tiny" onClick={() => picker.current?.click()}>+ Upload</button>
+            <span className="flex-1" />
+            <Button variant="ghost" size="xs" onClick={() => picker.current?.click()}>
+              <Upload />
+              Upload
+            </Button>
             <input
               ref={picker}
               type="file"
               accept="image/*"
               multiple
-              style={{ display: 'none' }}
+              className="hidden"
               onChange={(e) => void upload([...(e.target.files ?? [])])}
             />
           </div>
@@ -172,7 +217,8 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
               cli="starframe asset add ./concept.png --for character:main/aldric"
             />
           ) : (
-            <div className="gallery">
+            // 24px minimum gutter between art and anything else.
+            <div className="art-gutter grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))]">
               {assets.map((asset) => (
                 <AssetCard
                   key={asset.id}
@@ -191,35 +237,49 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
       )}
 
       {tab === 'prompts' && (
-        <div className="grid3">
-          <div className="stack">
+        <div className="grid gap-4 xl:grid-cols-[220px_minmax(0,1fr)_240px]">
+          <div className="flex flex-col gap-2">
             <div className="kicker">Prompts</div>
-            <div className="list">
+            <div className="flex flex-col gap-0.5">
               {prompts.map((p) => (
                 <button
                   key={p.id}
-                  className={`list-item ${selected === p.id ? 'active' : ''}`}
+                  type="button"
+                  data-active={selected === p.id || undefined}
+                  className="hover:bg-accent/50 data-[active]:bg-accent data-[active]:text-foreground text-muted-foreground flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-[13px]"
                   onClick={() => setSelected(p.id)}
                 >
-                  <span style={{ flex: 1 }}>{p.title}</span>
-                  <span className="tag">{p.status}</span>
+                  <span className="min-w-0 flex-1 truncate">{p.title}</span>
+                  <Badge variant="outline" className="shrink-0 font-normal">
+                    {p.status}
+                  </Badge>
                 </button>
               ))}
             </div>
 
-            <div className="kicker" style={{ marginTop: 8 }}>Start from a page</div>
-            <div className="list" style={{ maxHeight: 260, overflowY: 'auto' }}>
+            <div className="kicker mt-2">Start from a page</div>
+            <div className="flex max-h-[260px] flex-col gap-0.5 overflow-y-auto">
               {objects.slice(0, 60).map((o) => (
-                <button key={o.ref} className="list-item" onClick={() => void create(o.ref)}>
-                  <span style={{ flex: 1 }}>{o.title}</span>
-                  <span className="mono muted">{o.typeKey}</span>
+                <button
+                  key={o.ref}
+                  type="button"
+                  className="hover:bg-accent/50 text-muted-foreground flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-[13px]"
+                  onClick={() => void create(o.ref)}
+                >
+                  <span className="min-w-0 flex-1 truncate">{o.title}</span>
+                  <span className="text-subtle-foreground shrink-0 font-mono text-[11px]">
+                    {o.typeKey}
+                  </span>
                 </button>
               ))}
             </div>
-            <button onClick={() => void create(null)}>+ Blank prompt</button>
+            <Button variant="outline" size="sm" onClick={() => void create(null)}>
+              <Plus />
+              Blank prompt
+            </Button>
           </div>
 
-          <div className="stack">
+          <div className="min-w-0">
             {!active ? (
               <EmptyState
                 title="No prompt open"
@@ -227,138 +287,180 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
                 cli="starframe prompt new --for character:main/aldric-the-grey"
                 action={
                   objects.length === 0 ? (
-                    <span className="muted">Write something in the wiki first.</span>
+                    <span className="text-muted-foreground text-[13px]">
+                      Write something in the wiki first.
+                    </span>
                   ) : (
-                    <button className="primary" onClick={() => void create(objects[0]?.ref ?? null)}>
+                    <Button size="sm" onClick={() => void create(objects[0]?.ref ?? null)}>
                       Compose one from {objects[0]?.title}
-                    </button>
+                    </Button>
                   )
                 }
               />
             ) : (
-              <div className="panel stack arrive">
-                <div className="row">
+              <div className="border-border bg-card arrive flex flex-col gap-3.5 rounded-md border p-3.5">
+                <div className="flex items-center gap-2">
                   <span className="kicker">Prompt</span>
-                  <code className="muted">prompt:{active.slug}</code>
-                  <span style={{ flex: 1 }} />
-                  <span className="mono muted">{relativeTime(active.updatedAt)}</span>
+                  <code className="text-subtle-foreground font-mono text-xs">
+                    prompt:{active.slug}
+                  </code>
+                  <span className="flex-1" />
+                  <span className="text-subtle-foreground font-mono text-[11px]">
+                    {relativeTime(active.updatedAt)}
+                  </span>
                 </div>
 
-                <div className="field">
-                  <label>Title</label>
-                  <input value={active.title} onChange={(e) => void patch(active.id, { title: e.target.value })} />
-                </div>
+                <Field label="Title">
+                  <Input
+                    size="sm"
+                    value={active.title}
+                    onChange={(e) => void patch(active.id, { title: e.target.value })}
+                  />
+                </Field>
 
-                <div className="field">
-                  <label>For which page</label>
+                <Field label="For which page">
                   <RefPicker
                     pid={pid}
                     value={active.objectRef ?? ''}
                     many={false}
                     onChange={(v) => void patch(active.id, { objectRef: v || null })}
                   />
-                </div>
+                </Field>
 
-                <div className="field">
-                  <label>Subject — seeded from the page, edit freely</label>
-                  <textarea
+                <Field label="Subject — seeded from the page, edit freely">
+                  <Textarea
                     rows={3}
+                    className="text-[13px]"
                     value={active.subject}
                     onChange={(e) => void patch(active.id, { subject: e.target.value })}
                   />
-                </div>
+                </Field>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div className="field">
-                    <label>Shot</label>
-                    <select value={active.shot} onChange={(e) => void patch(active.id, { shot: e.target.value })}>
-                      {SHOTS.map((s) => (
-                        <option key={s} value={s}>{s || '—'}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label>Lighting</label>
-                    <select
-                      value={active.lighting}
-                      onChange={(e) => void patch(active.id, { lighting: e.target.value })}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Shot">
+                    <Select
+                      value={active.shot || NONE}
+                      onValueChange={(v) => void patch(active.id, { shot: v === NONE ? '' : v })}
                     >
-                      {LIGHTING.map((s) => (
-                        <option key={s} value={s}>{s || '—'}</option>
-                      ))}
-                    </select>
-                  </div>
+                      <SelectTrigger size="sm" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SHOTS.map((s) => (
+                          <SelectItem key={s || NONE} value={s || NONE}>
+                            {s || '—'}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field label="Lighting">
+                    <Select
+                      value={active.lighting || NONE}
+                      onValueChange={(v) =>
+                        void patch(active.id, { lighting: v === NONE ? '' : v })
+                      }
+                    >
+                      <SelectTrigger size="sm" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {LIGHTING.map((s) => (
+                          <SelectItem key={s || NONE} value={s || NONE}>
+                            {s || '—'}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
                 </div>
 
-                <div className="field">
-                  <label>Art direction — any page that declares it</label>
-                  <select
-                    value={active.styleRef ?? ''}
-                    onChange={(e) => void patch(active.id, { styleRef: e.target.value || null })}
+                <Field
+                  label="Art direction — any page that declares it"
+                  hint="Offered because the page's type declares the “defines art direction” capability — no type key is hardcoded here."
+                >
+                  <Select
+                    value={active.styleRef ?? NONE}
+                    onValueChange={(v) =>
+                      void patch(active.id, { styleRef: v === NONE ? null : v })
+                    }
                   >
-                    <option value="">none</option>
-                    {styles.map((s) => (
-                      <option key={s.ref} value={s.ref}>{s.title}</option>
-                    ))}
-                  </select>
-                  <span className="hint dim">
-                    Offered because the page's type declares the “defines art direction”
-                    capability — no type key is hardcoded here.
-                  </span>
-                </div>
+                    <SelectTrigger size="sm" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>none</SelectItem>
+                      {styles.map((s) => (
+                        <SelectItem key={s.ref} value={s.ref}>
+                          {s.title}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
 
-                <div className="field">
-                  <label>Extra detail</label>
-                  <input value={active.detail} onChange={(e) => void patch(active.id, { detail: e.target.value })} />
-                </div>
+                <Field label="Extra detail">
+                  <Input
+                    size="sm"
+                    value={active.detail}
+                    onChange={(e) => void patch(active.id, { detail: e.target.value })}
+                  />
+                </Field>
 
-                <div className="field">
-                  <label>Composed — this is what a generator receives</label>
-                  <div className="composed mono">
-                    {active.composed || <span className="muted">nothing yet</span>}
+                <Field label="Composed — this is what a generator receives">
+                  <div className="bg-muted border-border rounded-md border px-2.5 py-2 font-mono text-[12.5px] leading-relaxed break-words">
+                    {active.composed || (
+                      <span className="text-subtle-foreground">nothing yet</span>
+                    )}
                   </div>
-                </div>
+                </Field>
 
-                <div className="row">
-                  <button
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
                     onClick={() => {
                       void navigator.clipboard.writeText(active.composed)
                       toast('Copied')
                     }}
                   >
                     Copy prompt
-                  </button>
-                  <label className="button-like" title="Attach the image you generated">
-                    Attach result
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      style={{ display: 'none' }}
-                      onChange={(e) =>
-                        void (async () => {
-                          for (const file of [...(e.target.files ?? [])]) {
-                            await attempt(() =>
-                              api.uploadAsset(pid, file, {
-                                objectRef: active.objectRef ?? undefined,
-                                promptId: active.id,
-                                title: active.title,
-                              }),
+                  </Button>
+                  <Button variant="outline" size="sm" asChild title="Attach the image you generated">
+                    <label className="cursor-pointer">
+                      Attach result
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        onChange={(e) =>
+                          void (async () => {
+                            for (const file of [...(e.target.files ?? [])]) {
+                              await attempt(() =>
+                                api.uploadAsset(pid, file, {
+                                  objectRef: active.objectRef ?? undefined,
+                                  promptId: active.id,
+                                  title: active.title,
+                                }),
+                              )
+                            }
+                            toast(
+                              active.objectRef
+                                ? `Attached — it is now on ${active.objectRef}`
+                                : 'Attached to the library',
                             )
-                          }
-                          toast(
-                            active.objectRef
-                              ? `Attached — it is now on ${active.objectRef}`
-                              : 'Attached to the library',
-                          )
-                          refs.invalidate()
-                          load()
-                        })()
-                      }
-                    />
-                  </label>
-                  <button
-                    className="ghost danger"
+                            refs.invalidate()
+                            load()
+                          })()
+                        }
+                      />
+                    </label>
+                  </Button>
+                  <span className="flex-1" />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground hover:text-destructive"
                     onClick={() =>
                       void attempt(async () => {
                         await api.deletePrompt(pid, active.id)
@@ -368,7 +470,7 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
                     }
                   >
                     Delete
-                  </button>
+                  </Button>
                 </div>
 
                 <PromptResults pid={pid} promptId={active.id} assets={assets} />
@@ -376,41 +478,42 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
             )}
           </div>
 
-          <div className="stack">
-            <div className="panel stack">
+          <div className="flex flex-col gap-3">
+            <section className="border-border bg-card flex flex-col gap-2.5 rounded-md border p-3">
               <h3>Art direction</h3>
               {styles.length === 0 && (
-                <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+                <p className="text-muted-foreground m-0 text-[12.5px]">
                   No page declares art direction yet. Give a type the “defines art direction”
-                  capability in the schema editor, then write the direction on a page of that type.
+                  capability in the schema editor, then write the direction on a page of that
+                  type.
                 </p>
               )}
               {styles.map((s) => (
-                <div key={s.ref} className="stack" style={{ gap: 4 }}>
-                  <div className="row">
-                    <span style={{ flex: 1 }}>
+                <div key={s.ref} className="flex flex-col gap-1">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="min-w-0 flex-1">
                       <RefChip refId={s.ref} />
                     </span>
-                    <button className="ghost tiny" onClick={() => void recompose(s.ref)}>
+                    <Button variant="ghost" size="xs" onClick={() => void recompose(s.ref)}>
                       Re-compose
-                    </button>
+                    </Button>
                   </div>
-                  <div className="mono muted" style={{ fontSize: 11 }}>
+                  <div className="tabular text-subtle-foreground font-mono text-[11px]">
                     {prompts.filter((p) => p.styleRef === s.ref).length} prompts cite this
                   </div>
                 </div>
               ))}
-            </div>
+            </section>
 
-            <div className="panel stack">
+            <section className="border-border bg-card flex flex-col gap-2 rounded-md border p-3">
               <h3>Who may write art</h3>
-              <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+              <p className="text-muted-foreground m-0 text-[12.5px]">
                 {data.roles
                   .filter((r) => r.scope.write.includes('asset') || r.scope.write.includes('*'))
                   .map((r) => r.label)
                   .join(', ') || 'Nobody — no role has the asset scope.'}
               </p>
-            </div>
+            </section>
           </div>
         </div>
       )}
@@ -418,23 +521,34 @@ export function ArtModule({ pid, data }: { pid: string; data: WorkspaceData }) {
   )
 }
 
-function PromptResults({ pid, promptId, assets }: { pid: string; promptId: string; assets: Asset[] }) {
+function PromptResults({
+  pid,
+  promptId,
+  assets,
+}: {
+  pid: string
+  promptId: string
+  assets: Asset[]
+}) {
   const results = assets.filter((a) => a.promptId === promptId)
   if (results.length === 0) return null
   return (
-    <div className="field">
-      <label>Results</label>
-      <div className="strip">
+    <Field label="Results">
+      <div className="art-gutter flex flex-wrap">
         {results.map((asset) => (
-          <figure key={asset.id} className="art">
-            <img src={assetSrc(pid, asset.id)} alt={asset.title} />
-            <figcaption>
-              <span className="art-title">{asset.title}</span>
+          <figure key={asset.id} className="m-0 flex w-[168px] flex-col gap-1.5">
+            <img
+              className="art-mat h-[124px] w-full object-contain"
+              src={assetSrc(pid, asset.id)}
+              alt={asset.title}
+            />
+            <figcaption className="text-muted-foreground truncate text-xs">
+              {asset.title}
             </figcaption>
           </figure>
         ))}
       </div>
-    </div>
+    </Field>
   )
 }
 
@@ -453,12 +567,28 @@ function AssetCard({
   const [binding, setBinding] = useState(false)
 
   return (
-    <figure className="art gallery-item">
-      <img src={assetSrc(pid, asset.id)} alt={asset.title} />
-      <figcaption>
-        <span className="art-title" title={asset.title}>{asset.title}</span>
-        <code className="muted">asset:{asset.slug}</code>
-        <span className="dim" style={{ fontSize: 11 }}>
+    <figure className="m-0 flex min-w-0 flex-col gap-1.5">
+      <button
+        type="button"
+        className="art-mat block h-[150px] w-full"
+        title={`Open ${asset.title}`}
+        onClick={() => onOpenObject(`asset:${asset.slug}`)}
+      >
+        <img
+          className="size-full object-contain"
+          src={assetSrc(pid, asset.id)}
+          alt={asset.title}
+        />
+      </button>
+
+      <figcaption className="flex min-w-0 flex-col gap-1">
+        <span className="truncate text-[13px]" title={asset.title}>
+          {asset.title}
+        </span>
+        <code className="text-subtle-foreground truncate font-mono text-[11px]">
+          asset:{asset.slug}
+        </code>
+        <span className="tabular text-subtle-foreground text-[11px]">
           {asset.width > 0 ? `${asset.width}×${asset.height} · ` : ''}
           {Math.round(asset.bytes / 1024)} KB
         </span>
@@ -469,59 +599,73 @@ function AssetCard({
             value={asset.objectRef ?? ''}
             many={false}
             onChange={(v) =>
-              void attempt(() => api.updateAsset(pid, asset.id, { objectRef: (v as string) || null })).then(
-                (r) => {
-                  if (r) {
-                    setBinding(false)
-                    onChanged()
-                  }
-                },
-              )
+              void attempt(() =>
+                api.updateAsset(pid, asset.id, { objectRef: (v as string) || null }),
+              ).then((r) => {
+                if (r) {
+                  setBinding(false)
+                  onChanged()
+                }
+              })
             }
           />
         ) : asset.objectRef ? (
           // A chip rather than the raw ref: it resolves to the page's real title
           // and glyph, and it says so plainly when the page it names is gone.
-          <span className="art-binding">
-            <span className="dim">on</span>
+          <span className="flex min-w-0 items-center gap-1 text-[11.5px]">
+            <span className="text-subtle-foreground shrink-0">on</span>
             <RefChip refId={asset.objectRef} />
-            <button className="ghost tiny" onClick={() => setBinding(true)}>change</button>
+            <Button variant="ghost" size="xs" onClick={() => setBinding(true)}>
+              change
+            </Button>
           </span>
         ) : (
-          <button className="ghost tiny" onClick={() => setBinding(true)}>
+          <Button
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground self-start"
+            onClick={() => setBinding(true)}
+          >
             attach to a page
-          </button>
+          </Button>
         )}
 
-        <span className="art-actions">
-          <button
-            className="ghost tiny"
+        <span className="flex items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon-xs"
             title="Copy the embed"
             onClick={() => {
               void navigator.clipboard.writeText(`![[asset:${asset.slug}]]`)
               toast(`Copied ![[asset:${asset.slug}]]`)
             }}
           >
-            ⧉
-          </button>
+            <Copy />
+          </Button>
           {asset.objectRef && (
-            <button
-              className="ghost tiny"
+            <Button
+              variant="ghost"
+              size="icon-xs"
               title="Make this the page's cover"
-              onClick={() => void attempt(() => api.setCover(pid, asset.id)).then((r) => r && onChanged())}
+              onClick={() =>
+                void attempt(() => api.setCover(pid, asset.id)).then((r) => r && onChanged())
+              }
             >
-              ★
-            </button>
+              <Star />
+            </Button>
           )}
-          <button
-            className="ghost tiny danger"
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground hover:text-destructive"
+            title="Delete"
             onClick={() => {
               if (!window.confirm(`Delete ${asset.title}?`)) return
               void attempt(() => api.deleteAsset(pid, asset.id)).then((r) => r && onChanged())
             }}
           >
-            ×
-          </button>
+            <Trash2 />
+          </Button>
         </span>
       </figcaption>
     </figure>

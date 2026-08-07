@@ -1,7 +1,27 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { WorkspaceData } from '../App.js'
 import { api, type Activity } from '../lib/api.js'
-import { relativeTime, useUi } from '../lib/ui.js'
+import { StatusDot, relativeTime, useUi } from '../lib/ui.js'
+import { Cartridge } from '@/components/cartridge'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { cn } from '@/lib/utils'
 
 const MODELS = ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5']
 
@@ -30,53 +50,76 @@ export function RolesModule({ pid, data }: { pid: string; data: WorkspaceData })
   const assign = async (key: string, type: string, ref: string | null) => {
     const role = await attempt(() => api.assignRole(pid, key, type, ref))
     if (role) {
-      toast(type === 'unassigned' ? `${role.label} is unassigned` : `${role.label} → ${ref ?? type}`)
+      toast(
+        type === 'unassigned' ? `${role.label} is unassigned` : `${role.label} → ${ref ?? type}`,
+      )
       data.reload()
       load()
     }
   }
 
   return (
-    <div className="stack">
-      <h1 style={{ margin: 0 }}>Crew &amp; scopes</h1>
-      <p className="dim" style={{ marginTop: 0, maxWidth: '72ch' }}>
-        A role is held by a person or an agent. Its scope is enforced in the write path, not in a
-        prompt — an agent holding a role is structurally incapable of writing outside it. Handing a
-        contractor a role is the same mechanism as assigning an agent.
-      </p>
+    <div className="flex flex-col gap-4">
+      <div>
+        <h1>Crew &amp; scopes</h1>
+        <p className="text-muted-foreground mt-1.5 mb-0 max-w-[72ch] text-[13px]">
+          A role is held by a person or an agent. Its scope is enforced in the write path, not in
+          a prompt — an agent holding a role is structurally incapable of writing outside it.
+          Handing a contractor a role is the same mechanism as assigning an agent.
+        </p>
+      </div>
 
-      <div style={{ display: 'grid', gap: 12 }}>
-        {data.roles.map((role) => (
-          <div className="panel" key={role.key}>
-            <div className="row" style={{ alignItems: 'flex-start' }}>
-              <div style={{ fontSize: 20, width: 28 }}>{role.glyph}</div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="row">
-                  <strong>{role.label}</strong>
-                  <span className={`dot ${role.status}`} />
-                  <span className="mono muted">{role.status}</span>
-                  <code className="muted">role:{role.key}</code>
+      <div className="flex flex-col gap-3">
+        {data.roles.map((role) => {
+          const budget = role.scope.spend.usdPerDay
+          const pct = budget > 0 ? (role.spentToday / budget) * 100 : 0
+          return (
+            <section
+              key={role.key}
+              className="border-border bg-card flex items-start gap-3 rounded-md border p-3"
+            >
+              <Cartridge
+                name={role.key}
+                glyph={role.glyph}
+                size={24}
+                className="text-muted-foreground mt-0.5"
+              />
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-[14px]">{role.label}</strong>
+                  <StatusDot status={role.status} />
+                  <span className="text-subtle-foreground font-mono text-[11px]">
+                    {role.status}
+                  </span>
+                  <code className="text-subtle-foreground font-mono text-[11px]">
+                    role:{role.key}
+                  </code>
                 </div>
-                <div className="dim" style={{ fontSize: 12.5 }}>{role.description}</div>
+                <p className="text-muted-foreground mt-1 mb-0 text-[12.5px]">{role.description}</p>
 
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                  <span className="kicker" style={{ marginRight: 4 }}>may write</span>
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  <span className="kicker mr-1">may write</span>
                   {role.scope.write.map((w) => (
-                    <span className="tag" key={w}>{w}</span>
+                    <Badge variant="outline" className="font-normal" key={w}>
+                      {w}
+                    </Badge>
                   ))}
                 </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
-                  <span className="kicker" style={{ marginRight: 4 }}>may call</span>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  <span className="kicker mr-1">may call</span>
                   {role.scope.call.map((c) => (
-                    <span className="tag" key={c}>{c}</span>
+                    <Badge variant="outline" className="font-normal" key={c}>
+                      {c}
+                    </Badge>
                   ))}
                 </div>
               </div>
 
-              <div className="stack" style={{ width: 250, gap: 6 }}>
-                <div className="field">
-                  <label>Held by</label>
-                  <select
+              <div className="flex w-[230px] shrink-0 flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label className="text-[12.5px] font-normal">Held by</Label>
+                  <Select
                     value={
                       role.holderType === 'agent'
                         ? `agent:${role.holderRef ?? MODELS[0]}`
@@ -84,31 +127,46 @@ export function RolesModule({ pid, data }: { pid: string; data: WorkspaceData })
                           ? 'human'
                           : 'unassigned'
                     }
-                    onChange={(e) => {
-                      const v = e.target.value
+                    onValueChange={(v) => {
                       if (v === 'unassigned') void assign(role.key, 'unassigned', null)
                       else if (v === 'human') void assign(role.key, 'human', 'local')
                       else void assign(role.key, 'agent', v.replace('agent:', ''))
                     }}
                   >
-                    <option value="unassigned">— unassigned —</option>
-                    <option value="human">You</option>
-                    {MODELS.map((m) => (
-                      <option key={m} value={`agent:${m}`}>agent · {m}</option>
-                    ))}
-                  </select>
+                    <SelectTrigger size="sm" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unassigned">— unassigned —</SelectItem>
+                      <SelectItem value="human">You</SelectItem>
+                      {MODELS.map((m) => (
+                        <SelectItem key={m} value={`agent:${m}`}>
+                          agent · {m}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="mono muted" style={{ fontSize: 11 }}>
-                  ${role.spentToday.toFixed(2)} / ${role.scope.spend.usdPerDay.toFixed(2)} today
-                  <div className="budget" style={{ marginTop: 4 }} title="daily budget consumed">
-                    <i
+
+                <div className="tabular text-subtle-foreground font-mono text-[11px]">
+                  ${role.spentToday.toFixed(2)} / ${budget.toFixed(2)} today
+                  <div
+                    className="bg-muted mt-1 h-[3px] w-full overflow-hidden rounded-full"
+                    title="daily budget consumed"
+                  >
+                    <span
+                      className="block h-full"
                       style={{
-                        width: `${Math.min(100, (role.spentToday / role.scope.spend.usdPerDay) * 100)}%`,
+                        width: `${Math.min(100, pct)}%`,
+                        background: pct > 100 ? 'var(--fail)' : 'var(--working)',
                       }}
                     />
                   </div>
                 </div>
-                <button
+
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() =>
                     void attempt(async () => {
                       await api.takeRole(pid, role.key)
@@ -119,50 +177,63 @@ export function RolesModule({ pid, data }: { pid: string; data: WorkspaceData })
                   }
                 >
                   Take this role
-                </button>
+                </Button>
               </div>
-            </div>
-          </div>
-        ))}
+            </section>
+          )
+        })}
       </div>
 
-      <h2 style={{ marginTop: 18 }}>Activity</h2>
-      <div className="panel" style={{ padding: 0 }}>
-        <table>
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Actor</th>
-              <th>Role</th>
-              <th>Action</th>
-              <th>Target</th>
-            </tr>
-          </thead>
-          <tbody>
+      <h2 className="mt-3">Activity</h2>
+      <div className="border-border overflow-hidden rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>When</TableHead>
+              <TableHead>Actor</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead>Action</TableHead>
+              <TableHead>Target</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {activity.length === 0 && (
-              <tr>
-                <td colSpan={5} className="muted">Nothing has happened yet.</td>
-              </tr>
+              <TableRow>
+                <TableCell colSpan={5} className="text-muted-foreground">
+                  Nothing has happened yet.
+                </TableCell>
+              </TableRow>
             )}
             {activity.map((a) => (
-              <tr key={a.id}>
-                <td className="muted mono">{relativeTime(a.createdAt)}</td>
-                <td className={a.actor.startsWith('agent:') ? '' : 'dim'}>
-                  {a.actor.startsWith('agent:') ? (
-                    <span style={{ color: 'var(--work)' }}>{a.actor}</span>
-                  ) : (
-                    a.actor
+              <TableRow key={a.id}>
+                <TableCell className="text-subtle-foreground font-mono">
+                  {relativeTime(a.createdAt)}
+                </TableCell>
+                {/* An agent's name is cyan for the same reason the working dot
+                    is: this row was written by something running, not by you. */}
+                <TableCell
+                  className={cn(
+                    a.actor.startsWith('agent:')
+                      ? 'text-[var(--working)]'
+                      : 'text-muted-foreground',
                   )}
-                </td>
-                <td className="dim">{a.roleKey ?? '—'}</td>
-                <td className="mono" style={a.action === 'scope.denied' ? { color: 'var(--fail)' } : {}}>
+                >
+                  {a.actor}
+                </TableCell>
+                <TableCell className="text-muted-foreground">{a.roleKey ?? '—'}</TableCell>
+                <TableCell
+                  className={cn(
+                    'font-mono',
+                    a.action === 'scope.denied' && 'text-[var(--fail)]',
+                  )}
+                >
                   {a.action}
-                </td>
-                <td className="mono muted">{a.target ?? ''}</td>
-              </tr>
+                </TableCell>
+                <TableCell className="text-subtle-foreground font-mono">{a.target ?? ''}</TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </div>
   )

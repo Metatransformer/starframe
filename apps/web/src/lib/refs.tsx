@@ -148,32 +148,42 @@ export function RefChip({
   const [preview, setPreview] = useState(false)
 
   if (!resolved) {
-    return <span className="chip loading">{label ?? refId}</span>
+    return (
+      <span className="ref-chip" data-state="loading">
+        <span className="text">{label ?? refId}</span>
+      </span>
+    )
   }
   if (!resolved.exists) {
     return (
-      <span className="chip broken" title={`${refId} does not exist yet`}>
-        <span className="chip-glyph">?</span>
-        {label ?? refId}
+      <span className="ref-chip" data-state="broken" title={`${refId} does not exist yet`}>
+        <span className="glyph">?</span>
+        <span className="text">{label ?? refId}</span>
       </span>
     )
   }
 
   return (
     <span
-      className="chip-wrap"
+      className="relative inline-flex min-w-0 max-w-full items-center gap-0.5"
       onMouseEnter={() => setPreview(true)}
       onMouseLeave={() => setPreview(false)}
     >
       <Link
-        className={`chip ${resolved.tombstoned ? 'tombstoned' : ''}`}
+        className="ref-chip"
+        data-state={resolved.tombstoned ? 'tombstoned' : undefined}
         to={refHref(store.projectId, resolved)}
       >
-        <span className="chip-glyph">{resolved.glyph}</span>
-        {label ?? resolved.title}
+        <span className="glyph">{resolved.glyph}</span>
+        <span className="text">{label ?? resolved.title}</span>
       </Link>
       {onRemove && (
-        <button className="chip-x" onClick={onRemove} title="remove">
+        <button
+          type="button"
+          className="text-subtle-foreground hover:text-destructive shrink-0 px-0.5 text-xs leading-none"
+          onClick={onRemove}
+          title="remove"
+        >
           ×
         </button>
       )}
@@ -185,15 +195,17 @@ export function RefChip({
 /** The hover card. Shows the thing rather than describing it, when there is art. */
 function RefPreview({ resolved }: { resolved: ResolvedRef }) {
   return (
-    <span className="ref-preview arrive">
-      {resolved.thumb && <img src={resolved.thumb} alt="" />}
-      <span className="ref-preview-body">
-        <strong>
-          {resolved.glyph} {resolved.title}
-        </strong>
-        <span className="dim">{resolved.subtitle}</span>
-        <code className="muted">{resolved.ref}</code>
-      </span>
+    <span className="bg-popover border-border arrive pointer-events-none absolute bottom-full left-0 z-50 mb-1.5 flex w-[260px] flex-col gap-1.5 rounded-md border p-2.5 shadow-lg">
+      {resolved.thumb && (
+        <img src={resolved.thumb} alt="" className="art-mat block h-[130px] w-full object-contain" />
+      )}
+      <strong className="text-[13px] leading-tight font-medium">
+        {resolved.glyph} {resolved.title}
+      </strong>
+      {resolved.subtitle && (
+        <span className="text-muted-foreground text-xs leading-snug">{resolved.subtitle}</span>
+      )}
+      <code className="text-subtle-foreground font-mono text-[11px]">{resolved.ref}</code>
     </span>
   )
 }
@@ -248,16 +260,18 @@ function refExtension(resolve: (ref: string) => ResolvedRef | undefined, project
     },
     renderer(token: { ref: string; label: string; embed: boolean }) {
       const resolved = resolve(token.ref)
+      const broken = (text: string, title = '') =>
+        `<span class="ref-chip" data-state="broken"${title ? ` title="${escapeHtml(title)}"` : ''}><span class="glyph">?</span><span class="text">${escapeHtml(text)}</span></span>`
       if (!resolved || !resolved.exists) {
-        return `<span class="chip broken" title="${escapeHtml(token.ref)} does not exist yet"><span class="chip-glyph">?</span>${escapeHtml(token.label || token.ref)}</span>`
+        return broken(token.label || token.ref, `${token.ref} does not exist yet`)
       }
       const href = refHref(projectId, resolved)
       if (token.embed) {
         return resolved.thumb
-          ? `<figure class="embed"><a href="${href}" data-ref="${escapeHtml(resolved.ref)}"><img src="${resolved.thumb}" alt="${escapeHtml(resolved.title)}" /></a><figcaption class="dim">${escapeHtml(token.label || resolved.title)}</figcaption></figure>`
-          : `<span class="chip broken">${escapeHtml(resolved.title)} has no image</span>`
+          ? `<figure class="ref-embed"><a href="${href}" data-ref="${escapeHtml(resolved.ref)}"><img src="${resolved.thumb}" alt="${escapeHtml(resolved.title)}" /></a><figcaption>${escapeHtml(token.label || resolved.title)}</figcaption></figure>`
+          : broken(`${resolved.title} has no image`)
       }
-      return `<a class="chip${resolved.tombstoned ? ' tombstoned' : ''}" href="${href}" data-ref="${escapeHtml(resolved.ref)}"><span class="chip-glyph">${escapeHtml(resolved.glyph)}</span>${escapeHtml(token.label || resolved.title)}</a>`
+      return `<a class="ref-chip"${resolved.tombstoned ? ' data-state="tombstoned"' : ''} href="${href}" data-ref="${escapeHtml(resolved.ref)}"><span class="glyph">${escapeHtml(resolved.glyph)}</span><span class="text">${escapeHtml(token.label || resolved.title)}</span></a>`
     },
   }
 }
@@ -317,9 +331,9 @@ export function Markdown({ source, projectId }: { source: string; projectId: str
     [navigate],
   )
 
-  if (!ready) return <div className="prose dim">…</div>
+  if (!ready) return <div className="prose-node text-muted-foreground">…</div>
   return (
-    <div className="prose" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
+    <div className="prose-node" onClick={onClick} dangerouslySetInnerHTML={{ __html: html }} />
   )
 }
 

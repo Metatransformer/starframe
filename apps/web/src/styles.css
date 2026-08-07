@@ -285,6 +285,179 @@
     max-width: 68ch;
   }
 
+  /* Markdown output. The body is plain markdown on disk, so what comes back is
+     bare elements with no classes to hang Tailwind on — they get styled here,
+     scoped to .prose-node so nothing leaks into the chrome. */
+  .prose-node > :first-child {
+    margin-top: 0;
+  }
+  .prose-node > :last-child {
+    margin-bottom: 0;
+  }
+  .prose-node p,
+  .prose-node ul,
+  .prose-node ol,
+  .prose-node blockquote,
+  .prose-node table {
+    margin: 0 0 0.9em;
+  }
+  .prose-node h1,
+  .prose-node h2,
+  .prose-node h3,
+  .prose-node h4 {
+    @apply font-display text-foreground;
+    margin: 1.6em 0 0.5em;
+  }
+  .prose-node h1 {
+    font-size: 20px;
+  }
+  .prose-node h2 {
+    font-size: 16px;
+  }
+  .prose-node h3,
+  .prose-node h4 {
+    font-size: 13.5px;
+  }
+  .prose-node ul,
+  .prose-node ol {
+    padding-left: 1.3em;
+  }
+  .prose-node li {
+    margin: 0.2em 0;
+  }
+  .prose-node blockquote {
+    @apply border-l-2 border-border text-muted-foreground;
+    padding-left: 0.9em;
+  }
+  .prose-node hr {
+    @apply border-border;
+    margin: 1.6em 0;
+  }
+  .prose-node code {
+    @apply bg-muted font-mono text-foreground;
+    border-radius: 3px;
+    padding: 0.1em 0.35em;
+    font-size: 0.82em;
+  }
+  .prose-node pre {
+    @apply bg-muted border border-border;
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    overflow-x: auto;
+  }
+  .prose-node pre code {
+    background: none;
+    padding: 0;
+    font-size: 12.5px;
+  }
+  .prose-node th,
+  .prose-node td {
+    @apply border border-border;
+    padding: 4px 8px;
+    text-align: left;
+  }
+  .prose-node th {
+    @apply bg-muted text-muted-foreground;
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  /*
+    THE REFERENCE CHIP — one address space, one chip.
+
+    It is a CSS component rather than a React one because the markdown renderer
+    emits HTML strings synchronously and cannot mount components. The React
+    <RefChip> wears the same classes, so a ref inside prose and a ref in a
+    sidebar are the same object to the eye as well as to the resolver.
+  */
+  .ref-chip {
+    @apply border-border bg-muted text-foreground inline-flex items-center gap-1 align-baseline;
+    border-width: 1px;
+    border-radius: 3px;
+    padding: 0 5px;
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    line-height: 19px;
+    text-decoration: none;
+    max-width: 100%;
+  }
+  a.ref-chip:hover {
+    @apply border-border-strong bg-secondary;
+    text-decoration: none;
+  }
+  .ref-chip > .glyph {
+    @apply text-subtle-foreground;
+    font-size: 11px;
+  }
+  .ref-chip > .text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A ref that does not resolve is a red link: the page someone meant to write.
+     Hiding it is how a world model quietly stops matching the world. */
+  .ref-chip[data-state='broken'] {
+    border-color: color-mix(in oklab, var(--destructive) 45%, transparent);
+    color: var(--destructive);
+    background: color-mix(in oklab, var(--destructive) 10%, transparent);
+  }
+  .ref-chip[data-state='broken'] > .glyph {
+    color: inherit;
+  }
+  .ref-chip[data-state='loading'] {
+    @apply text-subtle-foreground;
+  }
+  .ref-chip[data-state='tombstoned'] > .text {
+    text-decoration: line-through;
+    opacity: 0.65;
+  }
+
+  /*
+    THE TYPEAHEAD MENU — the editor's `[[` menu and the ref picker's.
+
+    Not a Radix popover: both are anchored to a caret inside a textarea or to a
+    bare input, and both stay open across keystrokes that Radix would treat as
+    dismissals. They are the same object to the user, so they are one class.
+  */
+  .pop-menu {
+    @apply bg-popover border-border absolute z-40 flex max-h-[240px] w-[320px] flex-col overflow-y-auto rounded-md border p-1 shadow-lg;
+  }
+  .pop-item {
+    @apply flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[13px];
+  }
+  .pop-item[data-active] {
+    @apply bg-accent;
+  }
+  .pop-item > .glyph {
+    @apply text-muted-foreground w-4 shrink-0 text-center;
+  }
+  .pop-item > .label {
+    @apply flex-1 truncate;
+  }
+  .pop-item > .meta {
+    @apply text-subtle-foreground shrink-0 font-mono text-[11px];
+  }
+
+  /* An embedded asset in prose. Art on the mat, with the 24px gutter, exactly
+     as it appears in the studio. */
+  .ref-embed {
+    margin: 1.2em 0;
+    max-width: 460px;
+  }
+  .ref-embed img {
+    background: var(--art-mat);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .ref-embed figcaption {
+    @apply text-muted-foreground font-sans;
+    font-size: 12px;
+    margin-top: 6px;
+  }
+
   /*
     THE ART MAT — the achromatic constraint earning its keep.
     Thumbnails, contact sheets and three.js viewports sit here, never on the

@@ -1,11 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { Plus, X } from 'lucide-react'
 import type { WorkspaceData } from '../App.js'
-import { api, type BoardColumn, type Card, type RefContext } from '../lib/api.js'
+import { api, type BoardColumn, type Card as CardRecord, type RefContext } from '../lib/api.js'
 import { EmptyState, useUi } from '../lib/ui.js'
 import { Markdown, RefChip, useRefs } from '../lib/refs.js'
 import { RefPicker } from '../lib/RefPicker.js'
 import { Editor } from '../lib/Editor.js'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { cn } from '@/lib/utils'
+
+/** Radix reserves '' for "nothing chosen", so the all-roles option needs a key. */
+const ALL_ROLES = '__all__'
 
 /**
  * The board. Where roles meet.
@@ -25,7 +40,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
   const openRef = params.get('ref') ?? ''
 
   const [columns, setColumns] = useState<BoardColumn[]>([])
-  const [cards, setCards] = useState<Card[]>([])
+  const [cards, setCards] = useState<CardRecord[]>([])
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
   const [adding, setAdding] = useState<string | null>(null)
@@ -60,7 +75,9 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
 
   const add = async (columnKey: string) => {
     if (!title.trim() || !roleKey) return
-    const card = await attempt(() => api.createCard(pid, { title: title.trim(), roleKey, columnKey }))
+    const card = await attempt(() =>
+      api.createCard(pid, { title: title.trim(), roleKey, columnKey }),
+    )
     if (card) {
       setTitle('')
       setAdding(null)
@@ -69,7 +86,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
     }
   }
 
-  const claim = async (card: Card) => {
+  const claim = async (card: CardRecord) => {
     const res = await attempt(() => api.claimCard(pid, card.id))
     if (res) {
       toast(`Claimed #${card.number}`)
@@ -98,26 +115,35 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
   }
 
   return (
-    <div className="stack">
-      <div className="row">
-        <h1 style={{ margin: 0 }}>Board</h1>
-        <span className="spacer" style={{ flex: 1 }} />
-        <select
-          value={filterRole ?? ''}
-          onChange={(e) => setFilterRole(e.target.value || null)}
-          title="Swimlane by role"
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <h1>Board</h1>
+        <span className="flex-1" />
+        <Select
+          value={filterRole ?? ALL_ROLES}
+          onValueChange={(v) => setFilterRole(v === ALL_ROLES ? null : v)}
         >
-          <option value="">All roles</option>
-          {data.roles.map((r) => (
-            <option key={r.key} value={r.key}>
-              {r.glyph} {r.label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger size="sm" className="w-[190px]" title="Swimlane by role">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL_ROLES}>All roles</SelectItem>
+            {data.roles.map((r) => (
+              <SelectItem key={r.key} value={r.key}>
+                {r.glyph} {r.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {filterRole && (
-          <button onClick={() => void askNext(filterRole)} title="The call an agent makes">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void askNext(filterRole)}
+            title="The call an agent makes"
+          >
             What is next for this role?
-          </button>
+          </Button>
         )}
       </div>
 
@@ -129,7 +155,7 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
         />
       )}
 
-      <div className="board">
+      <div className="flex items-start gap-3 overflow-x-auto pb-2">
         {columns.map((col) => {
           const inColumn = visible
             .filter((c) => c.columnKey === col.key)
@@ -138,7 +164,10 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
           return (
             <div
               key={col.key}
-              className={`column ${over === col.key ? 'drop-target' : ''}`}
+              className={cn(
+                'bg-card flex w-[248px] shrink-0 flex-col gap-2 rounded-md border p-2 transition-colors',
+                over === col.key ? 'border-primary' : 'border-border',
+              )}
               onDragOver={(e) => {
                 e.preventDefault()
                 setOver(col.key)
@@ -150,70 +179,91 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                 setDragging(null)
               }}
             >
-              <div className="column-head">
-                <div className="row" style={{ gap: 7 }}>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>{col.label}</span>
-                  <span className="muted mono">{inColumn.length}</span>
-                  {col.isReady === 1 && (
-                    <span className="tag" title="Agents may claim from here">claimable</span>
-                  )}
-                </div>
+              <div className="flex items-center gap-1.5 px-0.5">
+                <span className="text-[13px] font-semibold">{col.label}</span>
+                <span className="tabular text-subtle-foreground font-mono text-[11px]">
+                  {inColumn.length}
+                </span>
+                {col.isReady === 1 && (
+                  <Badge variant="outline" className="font-normal" title="Agents may claim from here">
+                    claimable
+                  </Badge>
+                )}
+                <span className="flex-1" />
                 {col.wipLimit > 0 && (
-                  <span className="mono" style={{ color: atLimit ? 'var(--fail)' : 'var(--ink-muted)' }}>
+                  <span
+                    className={cn(
+                      'tabular font-mono text-[11px]',
+                      atLimit ? 'text-[var(--fail)]' : 'text-subtle-foreground',
+                    )}
+                  >
                     wip {inColumn.length}/{col.wipLimit}
                   </span>
                 )}
               </div>
 
-              <div className="column-body">
+              <div className="flex flex-col gap-1.5">
                 {inColumn.map((card) => {
                   const role = roleOf(card.roleKey)
                   const pct = card.budgetUsd > 0 ? (card.spentUsd / card.budgetUsd) * 100 : 0
                   return (
                     <div
                       key={card.id}
-                      className="card"
+                      className="bg-background border-border hover:border-border-strong flex cursor-pointer flex-col gap-1.5 rounded-md border p-2"
                       draggable
                       onDragStart={() => setDragging(card.id)}
                       onDragEnd={() => setDragging(null)}
                       onClick={() => setParams({ ref: `card:${card.number}` })}
                     >
-                      <div className="card-title">
-                        <span className="mono muted">#{card.number}</span> {card.title}
+                      <div className="text-[13px] leading-snug">
+                        <span className="tabular text-subtle-foreground font-mono">
+                          #{card.number}
+                        </span>{' '}
+                        {card.title}
                       </div>
+
                       {card.refs.length > 0 && (
-                        <div className="card-refs" onClick={(e) => e.stopPropagation()}>
+                        <div
+                          className="flex flex-wrap items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {card.refs.slice(0, 3).map((ref) => (
                             <RefChip key={ref} refId={ref} />
                           ))}
                           {card.refs.length > 3 && (
-                            <span className="muted mono">+{card.refs.length - 3}</span>
+                            <span className="text-subtle-foreground font-mono text-[11px]">
+                              +{card.refs.length - 3}
+                            </span>
                           )}
                         </div>
                       )}
-                      <div className="card-meta" onClick={(e) => e.stopPropagation()}>
-                        <span className="tag" title={role?.description}>
+
+                      <div
+                        className="flex items-center gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Badge variant="outline" className="font-normal" title={role?.description}>
                           {role?.glyph} {role?.label ?? card.roleKey}
-                        </span>
+                        </Badge>
                         {card.claimedBy && (
-                          <span className="tag claimed" title={`held by ${card.claimedBy}`}>
-                            {card.claimedBy.replace(/^agent:/, '')}
-                          </span>
-                        )}
-                        <span style={{ flex: 1 }} />
-                        {!card.claimedBy && col.isReady === 1 && (
-                          <button
-                            className="ghost"
-                            style={{ fontSize: 11, padding: '1px 5px' }}
-                            onClick={() => void claim(card)}
+                          <Badge
+                            variant="outline"
+                            className="border-[var(--working)]/50 font-normal"
+                            title={`held by ${card.claimedBy}`}
                           >
+                            {card.claimedBy.replace(/^agent:/, '')}
+                          </Badge>
+                        )}
+                        <span className="flex-1" />
+                        {!card.claimedBy && col.isReady === 1 && (
+                          <Button variant="ghost" size="xs" onClick={() => void claim(card)}>
                             claim
-                          </button>
+                          </Button>
                         )}
                         {card.claimedBy && (
-                          <button
-                            className="ghost"
-                            style={{ fontSize: 11, padding: '1px 5px' }}
+                          <Button
+                            variant="ghost"
+                            size="xs"
                             onClick={() =>
                               void attempt(async () => {
                                 await api.releaseCard(pid, card.id)
@@ -222,12 +272,23 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                             }
                           >
                             release
-                          </button>
+                          </Button>
                         )}
                       </div>
+
                       {card.budgetUsd > 0 && (
-                        <div className="budget" title={`$${card.spentUsd} of $${card.budgetUsd}`}>
-                          <i className={pct > 100 ? 'over' : ''} style={{ width: `${Math.min(100, pct)}%` }} />
+                        <div
+                          className="bg-muted h-[3px] w-full overflow-hidden rounded-full"
+                          title={`$${card.spentUsd} of $${card.budgetUsd}`}
+                        >
+                          <span
+                            className="block h-full"
+                            style={{
+                              width: `${Math.min(100, pct)}%`,
+                              // Over budget is a failure state, not a warning tint.
+                              background: pct > 100 ? 'var(--fail)' : 'var(--working)',
+                            }}
+                          />
                         </div>
                       )}
                     </div>
@@ -235,8 +296,9 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                 })}
 
                 {adding === col.key ? (
-                  <div className="stack" style={{ gap: 6 }}>
-                    <input
+                  <div className="flex flex-col gap-1.5">
+                    <Input
+                      size="sm"
                       autoFocus
                       placeholder="Card title"
                       value={title}
@@ -246,26 +308,37 @@ export function BoardModule({ pid, data }: { pid: string; data: WorkspaceData })
                         if (e.key === 'Escape') setAdding(null)
                       }}
                     />
-                    <select value={roleKey} onChange={(e) => setRoleKey(e.target.value)}>
-                      {data.roles.map((r) => (
-                        <option key={r.key} value={r.key}>
-                          {r.glyph} {r.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="row">
-                      <button className="primary" onClick={() => void add(col.key)}>Add</button>
-                      <button className="ghost" onClick={() => setAdding(null)}>Cancel</button>
+                    <Select value={roleKey} onValueChange={setRoleKey}>
+                      <SelectTrigger size="sm" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {data.roles.map((r) => (
+                          <SelectItem key={r.key} value={r.key}>
+                            {r.glyph} {r.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <div className="flex gap-1.5">
+                      <Button size="sm" onClick={() => void add(col.key)}>
+                        Add
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setAdding(null)}>
+                        Cancel
+                      </Button>
                     </div>
                   </div>
                 ) : (
-                  <button
-                    className="ghost"
-                    style={{ textAlign: 'left', fontSize: 12 }}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground w-full justify-start font-normal"
                     onClick={() => setAdding(col.key)}
                   >
-                    + card
-                  </button>
+                    <Plus />
+                    card
+                  </Button>
                 )}
               </div>
             </div>
@@ -304,7 +377,7 @@ function CardDrawer({
   onChanged,
 }: {
   pid: string
-  card: Card
+  card: CardRecord
   data: WorkspaceData
   onClose: () => void
   onChanged: () => void
@@ -331,78 +404,102 @@ function CardDrawer({
   }
 
   return (
-    <div className="scrim" onClick={onClose}>
-      <div className="drawer arrive" onClick={(e) => e.stopPropagation()}>
-        <header className="page-head">
-          <div className="page-title-row">
-            <h2 className="page-title">
-              <span className="mono muted">#{card.number}</span> {card.title}
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={onClose}>
+      <div
+        className="bg-background border-border arrive flex h-full w-[min(640px,94vw)] flex-col gap-4 overflow-y-auto border-l p-5"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <h2>
+              <span className="tabular text-subtle-foreground font-mono">#{card.number}</span>{' '}
+              {card.title}
             </h2>
-            <span className="spacer" />
+            <span className="flex-1" />
             {editing ? (
               <>
-                <button className="ghost" onClick={() => { setEditing(false); setBody(card.body); setRefList(card.refs) }}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setEditing(false)
+                    setBody(card.body)
+                    setRefList(card.refs)
+                  }}
+                >
                   Cancel
-                </button>
-                <button className="primary" onClick={() => void save()}>Save</button>
+                </Button>
+                <Button size="sm" onClick={() => void save()}>
+                  Save
+                </Button>
               </>
             ) : (
-              <button className="ghost" onClick={() => setEditing(true)}>Edit</button>
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                Edit
+              </Button>
             )}
-            <button className="ghost" onClick={onClose}>✕</button>
+            <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+              <X />
+            </Button>
           </div>
-          <div className="page-meta">
-            <code className="muted">card:{card.number}</code>
-            <span className="badge">
+          <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+            <code className="text-subtle-foreground font-mono">card:{card.number}</code>
+            <Badge variant="outline">
               {data.roles.find((r) => r.key === card.roleKey)?.label ?? card.roleKey}
-            </span>
-            <span className="dim">{card.columnKey}</span>
-            {card.claimedBy && <span className="badge">held by {card.claimedBy}</span>}
+            </Badge>
+            <span>{card.columnKey}</span>
+            {card.claimedBy && (
+              <Badge variant="outline" className="border-[var(--working)]/50">
+                held by {card.claimedBy}
+              </Badge>
+            )}
           </div>
         </header>
 
-        <div className="panel">
-          <div className="kicker panel-head">Reference bar — what done looks like</div>
+        <section className="border-border bg-card rounded-md border p-2.5">
+          <div className="kicker pb-2">Reference bar — what done looks like</div>
           {editing ? (
-            <div style={{ padding: 10 }}>
-              <RefPicker pid={pid} value={refList} many onChange={(v) => setRefList(v as string[])} />
-            </div>
+            <RefPicker pid={pid} value={refList} many onChange={(v) => setRefList(v as string[])} />
           ) : refList.length === 0 ? (
-            <p className="dim" style={{ padding: '0 10px 10px' }}>
+            <p className="text-muted-foreground m-0 text-[13px]">
               Nothing cited. A card whose definition of done points at real pages is a card an
               agent can finish without asking.
             </p>
           ) : (
-            <div className="chips" style={{ padding: 10 }}>
+            <div className="flex flex-wrap items-center gap-1">
               {refList.map((ref) => (
                 <RefChip key={ref} refId={ref} />
               ))}
             </div>
           )}
-        </div>
+        </section>
 
         {editing ? (
           <Editor pid={pid} value={body} onChange={setBody} onSave={() => void save()} rows={12} />
         ) : body.trim() ? (
           <Markdown source={body} projectId={pid} />
         ) : (
-          <p className="dim">No description. Write <code>#412</code> or <code>[[a ref]]</code> in one and it links.</p>
+          <p className="text-muted-foreground m-0 text-[13px]">
+            No description. Write <code className="bg-muted rounded-sm px-1 font-mono">#412</code>{' '}
+            or <code className="bg-muted rounded-sm px-1 font-mono">[[a ref]]</code> in one and it
+            links.
+          </p>
         )}
 
         {context && context.incoming.length > 0 && (
-          <div className="panel">
-            <div className="kicker panel-head">Referenced by {context.incoming.length}</div>
-            <div className="link-list">
+          <section className="border-border bg-card rounded-md border p-2.5">
+            <div className="kicker pb-2">Referenced by {context.incoming.length}</div>
+            <div className="flex flex-col gap-1.5">
               {context.incoming.map(({ link, source }) => (
-                <div key={link.id} className="link-row">
-                  <span className="muted mono">
+                <div key={link.id} className="flex min-w-0 items-center gap-1.5">
+                  <span className="text-subtle-foreground shrink-0 font-mono text-[11px]">
                     {context.vocabulary[link.relation]?.inverseLabel ?? link.relation}
                   </span>
                   <RefChip refId={source?.ref ?? link.from} />
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         )}
       </div>
     </div>

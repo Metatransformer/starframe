@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type SearchHit } from './api.js'
 import { RefChip } from './refs.js'
+import { Input } from '@/components/ui/input'
 
 /**
  * Pick a reference by searching, never by typing one.
@@ -35,6 +36,8 @@ export function RefPicker({
   const [hits, setHits] = useState<SearchHit[]>([])
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  /** The pending dismissal from `onBlur`, cancelled if focus comes back. */
+  const dismiss = useRef<number | null>(null)
 
   useEffect(() => {
     if (!open || !query.trim()) {
@@ -69,25 +72,39 @@ export function RefPicker({
   }
 
   return (
-    <div className="ref-picker" ref={box}>
+    <div className="flex flex-col gap-1.5" ref={box}>
       {current.length > 0 && (
-        <div className="chips">
+        <div className="flex flex-wrap items-center gap-1">
           {current.map((ref) => (
             <RefChip key={ref} refId={ref} onRemove={() => remove(ref)} />
           ))}
         </div>
       )}
       {(many || current.length === 0) && (
-        <div className="ref-picker-input">
-          <input
+        <div className="relative">
+          <Input
+            size="sm"
             value={query}
             placeholder={typeKeys?.length ? `Search ${typeKeys.join(' / ')}…` : 'Search pages…'}
-            onFocus={() => setOpen(true)}
+            onFocus={() => {
+              // A refocus has to cancel the pending dismissal below, or a timer
+              // nobody cancelled closes the menu the user just came back to.
+              if (dismiss.current !== null) window.clearTimeout(dismiss.current)
+              dismiss.current = null
+              setOpen(true)
+            }}
             onChange={(e) => {
               setQuery(e.target.value)
               setOpen(true)
             }}
-            onBlur={() => window.setTimeout(() => setOpen(false), 140)}
+            // A click on a result blurs the input before it fires, so dismissal
+            // waits long enough for `onMouseDown` to land.
+            onBlur={() => {
+              dismiss.current = window.setTimeout(() => {
+                dismiss.current = null
+                setOpen(false)
+              }, 140)
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && hits[0]) {
                 e.preventDefault()
@@ -96,19 +113,20 @@ export function RefPicker({
             }}
           />
           {open && hits.length > 0 && (
-            <div className="menu arrive">
+            <div className="pop-menu arrive top-full left-0 mt-1 w-full min-w-[260px]">
               {hits.map((hit) => (
                 <button
                   key={hit.ref}
-                  className="menu-item"
+                  type="button"
+                  className="pop-item hover:bg-accent"
                   onMouseDown={(e) => {
                     e.preventDefault()
                     add(hit.ref)
                   }}
                 >
-                  <span className="menu-glyph">{hit.glyph}</span>
-                  <span className="menu-label">{hit.title}</span>
-                  <span className="muted mono">{hit.subtitle}</span>
+                  <span className="glyph">{hit.glyph}</span>
+                  <span className="label">{hit.title}</span>
+                  <span className="meta">{hit.subtitle}</span>
                 </button>
               ))}
             </div>
