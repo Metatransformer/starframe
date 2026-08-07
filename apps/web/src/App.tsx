@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, X } from 'lucide-react'
+import { Bot, ChevronLeft, X } from 'lucide-react'
 import { api, setActingAs, type Project, type Role, type Stats, type TypeWithUsage } from './lib/api.js'
 import { EmptyState, StatusDot, UiProvider, useUi } from './lib/ui.js'
 import { RefProvider, forgetResolved } from './lib/refs.js'
 import { Palette } from './lib/Palette.js'
 import { ProjectPicker } from './screens/ProjectPicker.js'
+import { Settings } from './screens/Settings.js'
+import { ChatPanel } from './panels/ChatPanel.js'
 import { WikiModule } from './modules/WikiModule.js'
 import { SchemaModule } from './modules/SchemaModule.js'
 import { ArtModule } from './modules/ArtModule.js'
@@ -23,6 +25,7 @@ export function App() {
     <UiProvider>
       <Routes>
         <Route path="/" element={<ProjectPicker />} />
+        <Route path="/settings" element={<Settings />} />
         <Route path="/p/:pid" element={<Navigate to="board" replace />} />
         <Route path="/p/:pid/:surface" element={<Workspace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
@@ -124,7 +127,10 @@ function Workspace() {
 
   return (
     <RefProvider projectId={pid}>
-      <div className="grid h-full grid-cols-[228px_1fr] overflow-hidden">
+      {/* Three columns: nav, surface, chat. `minmax(0,1fr)` on the middle one so
+          a wide board scrolls inside itself instead of shoving the chat panel
+          off the right edge. */}
+      <div className="grid h-full grid-cols-[228px_minmax(0,1fr)_auto] overflow-hidden">
         <nav className="border-border bg-card flex min-h-0 flex-col gap-1 overflow-y-auto border-r px-2 py-3">
           <div className="flex items-center gap-2 px-2 pb-2">
             <StarMark size={18} frame={false} />
@@ -176,6 +182,15 @@ function Workspace() {
           ))}
 
           <div className="flex-1" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-muted-foreground w-full justify-start gap-2 px-2 font-normal"
+            onClick={() => navigate('/settings')}
+          >
+            <Bot className="size-3.5" />
+            Agents &amp; keys
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -262,6 +277,16 @@ function Workspace() {
             onHold={pickRole}
           />
         </div>
+
+        {/* Third column, not an overlay. A panel that floats over the board covers
+            the thing the agent is editing, and you end up toggling it constantly. */}
+        <ChatPanel
+          pid={pid}
+          role={activeRole}
+          roleLabel={
+            activeRole ? (roles.find((r) => r.key === activeRole)?.label ?? activeRole) : null
+          }
+        />
       </div>
     </RefProvider>
   )

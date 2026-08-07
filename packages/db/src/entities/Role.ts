@@ -76,9 +76,19 @@ export class Role {
   @Column({ type: 'text', default: '' })
   brief!: string
 
-  /** Rolling spend today, in USD. Reset by the ledger, read by the cap check. */
+  /** Rolling spend today, in USD. Written by the ledger, read by the cap check. */
   @Column({ type: 'real', default: 0 })
   spentToday!: number
+
+  /**
+   * The UTC day `spentToday` belongs to, `YYYY-MM-DD`.
+   *
+   * Without it "today" is whenever the row was last touched, so a hat that
+   * spent its cap on Monday stays locked out forever. Rolling over on read is
+   * what makes the daily cap actually daily, with no scheduled job to run.
+   */
+  @Column({ type: 'text', default: '' })
+  spentDate!: string
 
   @Column({ type: 'integer', default: 0 })
   position!: number

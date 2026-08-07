@@ -11,6 +11,7 @@ out/
 .env.local
 *.log
 .gstack/
+*.tsbuildinfo
 
 # Agent worktrees — checkouts of this same repo, never content.
 .claude/worktrees/

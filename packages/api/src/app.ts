@@ -59,8 +59,14 @@ import {
   type Ctx,
   type RefEntity,
 } from '@starframe/core'
-import cors from 'cors'
 import express, { type NextFunction, type Request, type Response } from 'express'
+import { agentRoutes } from './agents/routes.js'
+import {
+  corsFor,
+  guard,
+  securityConfigFromEnv,
+  type SecurityConfig,
+} from './security.js'
 
 /**
  * Who is acting, taken from headers.
@@ -82,20 +88,32 @@ const str = (v: unknown): string | undefined =>
 const list = (v: unknown): string[] | undefined =>
   typeof v === 'string' && v.length > 0 ? v.split(',').filter(Boolean) : undefined
 
-export function createApp(ctx: Ctx): express.Express {
+export function createApp(
+  ctx: Ctx,
+  security: SecurityConfig = securityConfigFromEnv(),
+): express.Express {
   const app = express()
-  app.use(cors())
+  // Order matters: CORS answers the preflight, then the guard refuses anything
+  // that got past it. A bare cors() here would reflect any origin, which is the
+  // difference between "a local tool" and "a page on the internet can run
+  // programs on your machine".
+  app.use(corsFor(security))
+  app.use(guard(security))
 
   // Image bytes arrive as a raw body rather than multipart. A browser can post
   // a File directly, an agent can post a Buffer, and neither the server nor the
-  // client needs a form-encoding library to do it.
+  // client needs a form-encoding library to do it. Mounted before the JSON
+  // parser so it claims `image/*` first.
   app.use('/api/projects/:pid/assets', express.raw({ type: 'image/*', limit: '13mb' }))
   app.use(express.json({ limit: '8mb' }))
 
   const r = express.Router()
 
   r.get('/health', async (_req, res) => {
-    res.json({ ok: true, store: ctx.store, schemaVersion: SCHEMA_VERSION })
+    // The token ships here rather than in the page: the studio fetches health
+    // before its first request, so a server restart is a reload, not a mystery.
+    // Only an allowlisted origin can read this response.
+    res.json({ ok: true, store: ctx.store, schemaVersion: SCHEMA_VERSION, token: security.token })
   })
 
   r.get('/templates', (_req, res) => {
@@ -294,7 +312,7 @@ export function createApp(ctx: Ctx): express.Express {
   })
 
   r.delete('/projects/:pid/links/:id', async (req, res) => {
-    await removeLink(ctx, req.params.pid, req.params.id)
+    await removeLink(ctx, req.params.pid, actorFrom(req), req.params.id)
     res.status(204).end()
   })
 
@@ -469,6 +487,8 @@ export function createApp(ctx: Ctx): express.Express {
   r.get('/projects/:pid/activity', async (req, res) => {
     res.json(await recentActivity(ctx, req.params.pid, Number(req.query.limit ?? 50)))
   })
+
+  r.use(agentRoutes(ctx, actorFrom))
 
   app.use('/api', r)
 

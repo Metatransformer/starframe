@@ -402,8 +402,111 @@ export async function addLink(
   return link
 }
 
-export async function removeLink(ctx: Ctx, projectId: string, id: string): Promise<void> {
+/**
+ * Removing a link is a write to the thing it starts from, so it is scoped like
+ * one.
+ *
+ * This path used to take no actor at all, which meant an agent could delete any
+ * relationship in the project regardless of the role it was wearing. A delete
+ * you are not allowed to make must be refused, not merely uncommon.
+ */
+export async function removeLink(
+  ctx: Ctx,
+  projectId: string,
+  actor: Actor,
+  id: string,
+): Promise<void> {
+  const link = await ctx.links.findOneBy({ projectId, id })
+  if (!link) throw notFound('link')
+
+  // Only objects carry a type, so only they can be scope-checked — the same
+  // asymmetry `addLink` works around. A link starting at a card is a board
+  // action and is governed by the board's own scope.
+  const from = await ctx.objects.findOneBy({ projectId, ref: link.from })
+  if (from) {
+    await assertCanWrite(ctx, projectId, actor, from.typeKey)
+  } else if (parseRef(link.from)?.entity === 'object') {
+    // An object ref that resolves to nothing cannot be scope-checked. Refuse
+    // rather than fall open: an unresolvable owner is exactly when it matters.
+    throw conflict('the object this link starts from no longer exists', { from: link.from })
+  }
+
   await ctx.links.delete({ projectId, id })
+  await logActivity(ctx, projectId, {
+    actor: actor.id,
+    roleKey: actor.roleKey,
+    action: 'link.delete',
+    target: `${link.from} ${link.relation} ${link.to}`,
+    cardId: actor.cardId,
+  })
+}
+
+export interface ObjectQuery {
+  typeKey?: string
+  titleContains?: string
+  /** Exact match against one declared field. */
+  field?: { key: string; equals: string | number | boolean }
+  /** The object points AT this ref, optionally over one relation. */
+  linkedTo?: { relation?: string; ref: string }
+  /** This ref points AT the object, optionally over one relation. */
+  linkedFrom?: { relation?: string; ref: string }
+  includeTombstoned?: boolean
+  limit?: number
+}
+
+/**
+ * The relational read: type, title, field and link constraints, all ANDed.
+ *
+ * This lives here rather than in the MCP package because a query language that
+ * only agents can reach is a second graph API. Link clauses narrow to a ref set
+ * before the object scan, so a link-constrained query never walks the whole
+ * table.
+ */
+export async function queryObjects(
+  ctx: Ctx,
+  projectId: string,
+  q: ObjectQuery,
+): Promise<GameObject[]> {
+  const where: Record<string, unknown> = { projectId }
+  if (q.typeKey) where.typeKey = q.typeKey
+  if (q.titleContains) where.searchText = Like(`%${q.titleContains.toLowerCase()}%`)
+  if (!q.includeTombstoned) where.tombstoned = 0
+
+  let allowed: Set<string> | null = null
+  const narrow = async (
+    clause: { relation?: string; ref: string },
+    direction: 'to' | 'from',
+  ): Promise<void> => {
+    const criteria: Record<string, unknown> =
+      direction === 'to' ? { projectId, to: clause.ref } : { projectId, from: clause.ref }
+    if (clause.relation) criteria.relation = clause.relation
+    const links = await ctx.links.findBy(criteria)
+    const refs = new Set(links.map((l) => (direction === 'to' ? l.from : l.to)))
+    allowed = allowed ? new Set([...allowed].filter((r) => refs.has(r))) : refs
+  }
+  if (q.linkedTo) await narrow(q.linkedTo, 'to')
+  if (q.linkedFrom) await narrow(q.linkedFrom, 'from')
+
+  if (allowed !== null) {
+    const refs = [...(allowed as Set<string>)]
+    // An empty intersection is an empty answer, not "no constraint" — dropping
+    // the clause here would silently return the whole project.
+    if (refs.length === 0) return []
+    where.ref = In(refs)
+  }
+
+  const limit = q.limit ?? 50
+  const rows = await ctx.objects.find({
+    where,
+    order: { updatedAt: 'DESC' },
+    // A field match cannot be pushed into SQL across both drivers, so it is
+    // applied after a bounded fetch rather than by scanning the table.
+    take: q.field ? Math.max(limit, 500) : limit,
+  })
+
+  if (!q.field) return rows
+  const { key, equals } = q.field
+  return rows.filter((o) => o.fields[key] === equals).slice(0, limit)
 }
 
 // ---- context --------------------------------------------------------------
