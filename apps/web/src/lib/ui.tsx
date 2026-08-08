@@ -42,9 +42,18 @@ export function UiProvider({ children }: { children: ReactNode }) {
   return (
     <UiContext.Provider value={value}>
       {children}
-      {/* Cleared above the crew strip — a toast that covers the row of hats is
-          hiding the one control a human reaches for when an agent misbehaves. */}
-      <Toaster position="bottom-right" closeButton offset={{ bottom: 56, right: 16 }} />
+      {/*
+        Cleared above BOTH the crew strip and the agent composer.
+
+        The crew strip is the control a human reaches for when an agent
+        misbehaves, and the composer is where they say so. Bottom-right at 56px
+        covered the composer exactly: you press Build, the build succeeds, and
+        the "Built in 5.1s" toast lands on the box you were about to type your
+        next instruction into. Two toasts stacked and it took the whole thing.
+        The offset is the composer's height plus the strip, in the one corner
+        the studio actually uses.
+      */}
+      <Toaster position="bottom-right" closeButton offset={{ bottom: 132, right: 16 }} />
     </UiContext.Provider>
   )
 }
@@ -54,6 +63,16 @@ export function useUi(): UiContextValue {
   if (!ctx) throw new Error('useUi outside UiProvider')
   return ctx
 }
+
+/**
+ * `4.7.stable.official.5b4e0cb0f` → `4.7`.
+ *
+ * Godot's version string is a build identifier, and shown whole it is wide
+ * enough to wrap a toolbar. The part anyone reads is the first two numbers; the
+ * rest belongs in a `title`. Anything that does not look like a version passes
+ * through untouched rather than being silently cut.
+ */
+export const shortVersion = (v: string): string => v.match(/^\d+\.\d+(\.\d+)?/)?.[0] ?? v
 
 export function relativeTime(iso: string): string {
   const delta = Date.now() - new Date(iso).getTime()

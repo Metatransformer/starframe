@@ -109,7 +109,11 @@ const ALL_ROLES: RoleDef[] = [
     glyph: '✒',
     description: 'Lore, characters, factions, texts, dialogue, quests.',
     write: ['character', 'faction', 'place', 'event', 'quest', 'text', 'lore', 'note', 'doc'],
-    call: ['research', 'draft'],
+    // `code.read` and no `code.write`: a writer should be able to look at how a
+    // quest is actually implemented without being able to change it. This is
+    // what `scope.call` is for, and the code tools are the first thing that
+    // enforces it.
+    call: ['research', 'draft', 'code.read'],
   },
   {
     key: 'level-designer',
@@ -117,7 +121,7 @@ const ALL_ROLES: RoleDef[] = [
     glyph: '⬡',
     description: 'Zones, interiors, towns, dungeons, arenas, encounter layout.',
     write: ['level', 'zone', 'region', 'encounter', 'map', 'wave', 'path', 'note'],
-    call: ['voronoi', 'hydrology', 'layout-compile', 'evaluate'],
+    call: ['voronoi', 'hydrology', 'layout-compile', 'evaluate', 'code.read'],
   },
   {
     key: 'mechanics',
@@ -125,7 +129,7 @@ const ALL_ROLES: RoleDef[] = [
     glyph: '⚙',
     description: 'Combat, economy, progression, balance, systems.',
     write: ['system', 'item', 'weapon', 'ability', 'stat', 'tower', 'enemy', 'loadout', 'note'],
-    call: ['sim', 'balance'],
+    call: ['sim', 'balance', 'code.read'],
   },
   {
     key: 'art-director',
@@ -133,7 +137,7 @@ const ALL_ROLES: RoleDef[] = [
     glyph: '◐',
     description: 'Concept art, models, textures, icons, style guides.',
     write: ['asset', 'prompt', 'moodboard', 'style-guide', 'kit', 'note'],
-    call: ['gen-image', 'tripo', 'meshy', 'decimate'],
+    call: ['gen-image', 'tripo', 'meshy', 'decimate', 'code.read'],
   },
   {
     key: 'producer',
@@ -155,8 +159,11 @@ const ALL_ROLES: RoleDef[] = [
     key: 'technical',
     label: 'Technical',
     glyph: '⌘',
-    description: 'How it reaches an engine. Exporters, validators, gates.',
-    write: ['exporter', 'validator', 'gate', 'note'],
+    description: 'The game as code. Scripts, scenes, exporters, validators, gates.',
+    // `code` is a pseudo-type covering every file in the game repo, checked by
+    // the same `assertCanWrite` that guards every page. This is the one seeded
+    // role that may change what the game actually does.
+    write: ['exporter', 'validator', 'gate', 'note', 'code'],
     call: ['*'],
   },
 ]
@@ -259,7 +266,12 @@ export const TEMPLATES: Template[] = [
     modules: ['wiki', 'art', 'board'],
     types: CORE_TYPES,
     relations: CORE_RELATIONS,
-    roles: rolesFor(['story', 'art-director', 'producer']),
+    // `technical` is here for a structural reason, not for completeness: it is
+    // the only seeded role that may write `code`. Without it a blank project
+    // scaffolds a real Godot game that no role in the crew can touch, so the
+    // moment you take a role to scope the agent you have locked yourself out of
+    // your own game. Blank means "no opinion about your types", not "no engineer".
+    roles: rolesFor(['story', 'art-director', 'producer', 'technical']),
     columns: DEFAULT_COLUMNS,
   },
   {
@@ -455,6 +467,73 @@ export const TEMPLATES: Template[] = [
         inverseLabel: 'spawns',
         fromTypes: ['weapon'],
         toTypes: ['map'],
+        cardinality: 'many-to-many',
+      },
+    ],
+    roles: rolesFor(['level-designer', 'mechanics', 'art-director', 'producer', 'technical']),
+    columns: DEFAULT_COLUMNS,
+  },
+  {
+    key: 'platformer',
+    label: 'Platformer',
+    // Deliberately three types. A platformer is a small vocabulary said
+    // precisely: a level, the things in it that kill you, and the verbs you have
+    // to answer them with. Anything more is a pack, and this is a seam proof.
+    description: 'Levels, hazards, abilities. The shape a side-on game argues in.',
+    modules: ['wiki', 'art', 'board'],
+    types: [
+      ...CORE_TYPES,
+      {
+        key: 'level',
+        label: 'Level',
+        labelPlural: 'Levels',
+        group: 'Levels',
+        traits: ['spatial', 'visual'],
+        glyph: '▤',
+        fields: [
+          str('par', 'Par time', true),
+          pick('teaches', 'Teaches', ['nothing new', 'a verb', 'a combination', 'a variation']),
+          text('intent', 'Design intent'),
+          ref('hazards', 'Hazards', ['hazard'], 'appears_in', true),
+        ],
+      },
+      {
+        key: 'hazard',
+        label: 'Hazard',
+        labelPlural: 'Hazards',
+        group: 'Systems',
+        traits: ['visual', 'systemic'],
+        glyph: '⚠',
+        fields: [
+          pick('threat', 'Threat', ['contact', 'projectile', 'crush', 'fall', 'timer']),
+          // The field that stops a hazard being decoration: if nothing answers
+          // it, it is not a hazard, it is a wall.
+          ref('answered_by', 'Answered by', ['ability'], 'related_to', true),
+          text('tell', 'Tell', 'What warns the player, and how many frames early.'),
+        ],
+      },
+      {
+        key: 'ability',
+        label: 'Ability',
+        labelPlural: 'Abilities',
+        group: 'Systems',
+        traits: ['systemic'],
+        glyph: '⤴',
+        fields: [
+          str('input', 'Input', true),
+          str('cooldown', 'Cooldown', true),
+          text('feel', 'Feel', 'Coyote time, buffer window, hang time — the numbers that make it read.'),
+        ],
+      },
+    ],
+    relations: [
+      ...CORE_RELATIONS,
+      {
+        key: 'appears_in',
+        label: 'appears in',
+        inverseLabel: 'contains',
+        fromTypes: ['level'],
+        toTypes: ['hazard'],
         cardinality: 'many-to-many',
       },
     ],

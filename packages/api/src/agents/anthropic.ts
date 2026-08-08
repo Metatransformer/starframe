@@ -200,6 +200,12 @@ const systemPrompt = (role: string | null): string =>
       : "You are acting without a role, so you have the project owner's scope.",
     'Read before you write: call wiki_types and wiki_relations so you use the types this project actually declares.',
     'Prefer few, well-formed writes over many small ones, and use [[ref]] links in bodies so the wiki stays connected.',
+    '',
+    'THE GAME ITSELF is real files on disk, reached with code_tree, code_read, code_search, code_write and code_delete.',
+    'Always code_tree and code_read before code_write. code_write replaces a whole file, so writing without reading destroys work you never saw.',
+    'You cannot leave the repo, and you cannot edit starframe.json, starframe-baseline.json or CLAUDE.md — those are what make the gate mean something. Do not ask for a way around it; there is not one.',
+    'This is Godot 4 with GDScript. Tabs, not spaces. Typed declarations (`var speed := 200.0`). Keep every script under 500 lines — the gate counts.',
+    'When you change how the game plays, say which file you changed and what the user should press to see it.',
   ].join('\n')
 
 /**

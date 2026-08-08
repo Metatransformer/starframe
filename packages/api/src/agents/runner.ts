@@ -32,6 +32,18 @@ export interface RunContext {
    * account, so the cap has to travel with the request or it does not bind.
    */
   budgetUsd: number | null
+  /**
+   * The game repo, when this project has one.
+   *
+   * A CLI agent gets this as its working directory. That is a deliberate and
+   * asymmetric decision: the in-process runner reaches files only through
+   * `RepoFiles`, which refuses `starframe-baseline.json` outright, but a CLI
+   * agent brings its own file and shell tools and would route around any rule we
+   * only enforced at the MCP layer. What actually governs it is the pre-push
+   * gate — a hook it cannot talk its way past. Handing it a temp directory would
+   * not have contained it; it would only have stopped it building the game.
+   */
+  repoPath: string | null
   /** Fires when the browser goes away. A runner must stop everything it started. */
   signal: AbortSignal
 }

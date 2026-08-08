@@ -84,7 +84,7 @@ const AgentRules = z.object({
 export const Config = z.object({
   version: z.literal(1),
   project: z.string(),
-  engine: z.enum(['godot', 'unity', 'unreal', 'none']),
+  engine: z.enum(['godot', 'unity', 'unreal', 'three', 'phaser', 'none']),
   structure: Structure,
   /** Adopted layers. À la carte: anything not listed is simply not governed. */
   adopted: z.array(z.enum(LAYERS)).default([]),

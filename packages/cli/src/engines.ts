@@ -1,7 +1,7 @@
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-export type Engine = 'godot' | 'unity' | 'unreal' | 'none'
+export type Engine = 'godot' | 'unity' | 'unreal' | 'three' | 'phaser' | 'none'
 
 export type Adapter = {
   engine: Engine
@@ -59,6 +59,37 @@ const UNREAL: Adapter = {
   relocationHazard: 'moving a source file breaks module build rules and every hard reference in .uasset packages',
 }
 
+/**
+ * The TypeScript engines.
+ *
+ * They share everything except a name, which is itself the point: three.js and
+ * Phaser are libraries a game imports, not environments a game lives inside, so
+ * the governed layer is `src/**\/*.ts` either way and the hazards are the
+ * hazards of any bundled TypeScript project.
+ *
+ * `node_modules` is excluded rather than merely ignored. A scaffolded game does
+ * not have one — Starframe brings its own copy of the library — but a developer
+ * who runs `npm install` to get editor types would otherwise hand the baseline
+ * forty thousand third-party files to count, and a ratchet measuring somebody
+ * else's code is a ratchet nobody can move.
+ */
+const web = (engine: 'three' | 'phaser', label: string): Adapter => ({
+  engine,
+  label,
+  ext: '.ts',
+  exclude: ['node_modules', 'dist', 'build', '.starframe', '.claude', '.git'],
+  codeHints: ['src', 'source', 'game'],
+  docHints: ['docs', 'doc', 'documentation'],
+  worldHints: ['data', 'content', 'levels'],
+  // `public` first: the build copies it verbatim, so it is where assets live.
+  assetHints: ['public', 'assets', 'art', 'audio', 'textures'],
+  relocationHazard:
+    'moving a module breaks every relative import that names it, and the bundler resolves those paths at build time rather than reporting them',
+})
+
+const THREE: Adapter = web('three', 'three.js')
+const PHASER: Adapter = web('phaser', 'Phaser')
+
 const NONE: Adapter = {
   engine: 'none',
   label: 'no engine detected',
@@ -71,7 +102,14 @@ const NONE: Adapter = {
   relocationHazard: 'relocation is still avoided — Starframe records structure, it does not impose it',
 }
 
-export const ADAPTERS: Record<Engine, Adapter> = { godot: GODOT, unity: UNITY, unreal: UNREAL, none: NONE }
+export const ADAPTERS: Record<Engine, Adapter> = {
+  godot: GODOT,
+  unity: UNITY,
+  unreal: UNREAL,
+  three: THREE,
+  phaser: PHASER,
+  none: NONE,
+}
 
 /**
  * Detect the engine from its project marker.
@@ -80,6 +118,13 @@ export const ADAPTERS: Record<Engine, Adapter> = { godot: GODOT, unity: UNITY, u
  * `package.json` means node. A wrong guess here would pick the wrong source
  * extension and the wrong relocation hazard, so it fails to `none` rather than
  * guessing.
+ *
+ * The web engines are the one case where a marker file is not enough on its own,
+ * because every JavaScript project on earth has a `package.json`. So the file is
+ * read and the answer has to be written in it — `starframe.engine`, which the
+ * scaffold sets. A repo that merely depends on three.js is NOT claimed: it might
+ * be a website, a tool, a visualisation, and governing its `src/` as game code
+ * would be Starframe asserting something it was never told.
  */
 export function detectEngine(root: string): Engine {
   if (existsSync(join(root, 'project.godot'))) return 'godot'
@@ -90,5 +135,20 @@ export function detectEngine(root: string): Engine {
   } catch {
     /* unreadable root is handled by the caller */
   }
+  const declared = declaredEngine(root)
+  if (declared) return declared
   return 'none'
+}
+
+/** `starframe.engine` out of a game's own `package.json`, if it says so. */
+function declaredEngine(root: string): Engine | null {
+  const file = join(root, 'package.json')
+  if (!existsSync(file)) return null
+  try {
+    const pkg = JSON.parse(readFileSync(file, 'utf8')) as { starframe?: { engine?: unknown } }
+    const engine = pkg.starframe?.engine
+    return engine === 'three' || engine === 'phaser' ? engine : null
+  } catch {
+    return null
+  }
 }

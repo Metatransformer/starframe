@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { accessSync, constants, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -17,9 +17,14 @@ import { agentError, RUN_TIMEOUT_MS, type AgentRunner, type ChatEvent, type RunC
  *   • argv comes from server-side config, never from the request. There is no
  *     path from a POST body to `spawn`.
  *   • `shell: false`, so nothing in the prompt is ever interpreted by a shell.
- *   • the cwd is a fresh empty temp directory, not the user's project or home.
- *   • the child's own filesystem and shell tools are denied by the configured
- *     args; a role governs the wiki, and only the wiki.
+ *   • the cwd is the game repo, or a fresh empty temp directory when there is
+ *     no game — never $HOME.
+ *   • the child's own filesystem and shell tools are denied by name in the
+ *     configured args, so its ONLY route to disk is `mcp__starframe__code_*`,
+ *     which goes through `RepoFiles` containment and the role's scope. The cwd
+ *     is where a build would run, not a licence to write there.
+ *   • it is told all of that in a system prompt (`systemPromptArgs`), because a
+ *     coding CLI that cannot find `Read` concludes the product is broken.
  *   • it is killed on disconnect, on shutdown, and on a wall clock.
  */
 export class CliRunner implements AgentRunner {
@@ -41,11 +46,13 @@ export class CliRunner implements AgentRunner {
       )
     }
 
-    // Its own directory, containing nothing. A Starframe project is rows in a
-    // database, not a folder, so there is no "project directory" to hand over
-    // — and handing over the repo or $HOME by default would be a choice nobody
-    // asked for.
-    const workdir = mkdtempSync(join(tmpdir(), 'starframe-agent-'))
+    // The game repo when there is one, so a CLI agent can actually edit the
+    // game; otherwise its own empty directory, because $HOME is never the
+    // answer. See `RunContext.repoPath` for why the repo is the right call
+    // despite being wider — short version: the gate is the pre-push hook, not
+    // the cwd.
+    const scratch = ctx.repoPath ? null : mkdtempSync(join(tmpdir(), 'starframe-agent-'))
+    const workdir = ctx.repoPath ?? (scratch as string)
 
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -58,7 +65,12 @@ export class CliRunner implements AgentRunner {
     const args = this.agent.args.map((a) => (a === '{prompt}' ? ctx.prompt : a))
     // Appended rather than merged into `args`, so a user editing the command
     // line in config cannot accidentally drop the MCP wiring or the spend cap.
-    const finalArgs = [...args, ...this.mcpArgs(ctx), ...this.budgetArgs(ctx)]
+    const finalArgs = [
+      ...args,
+      ...this.mcpArgs(ctx),
+      ...this.budgetArgs(ctx),
+      ...this.systemPromptArgs(ctx),
+    ]
 
     yield { type: 'start', agent: this.agent.key, role: ctx.role, runner: 'cli' }
 
@@ -75,7 +87,9 @@ export class CliRunner implements AgentRunner {
         stdio: ['ignore', 'pipe', 'pipe'],
       })
     } catch (err) {
-      rmSync(workdir, { recursive: true, force: true })
+      // `scratch`, never `workdir` — a recursive delete of `workdir` would erase
+      // the user's game the first time a spawn failed.
+      if (scratch) rmSync(scratch, { recursive: true, force: true })
       throw agentError(
         'agent_spawn_failed',
         err instanceof Error ? err.message : String(err),
@@ -201,7 +215,7 @@ export class CliRunner implements AgentRunner {
       clearTimeout(timer)
       ctx.signal.removeEventListener('abort', onAbort)
       stop()
-      rmSync(workdir, { recursive: true, force: true })
+      if (scratch) rmSync(scratch, { recursive: true, force: true })
     }
   }
 
@@ -217,6 +231,76 @@ export class CliRunner implements AgentRunner {
     // Rounded up: a cap of $0.004 rejects work that costs a tenth of a cent.
     const cap = Math.max(0.01, Math.round(ctx.budgetUsd * 100) / 100)
     return ['--max-budget-usd', String(cap)]
+  }
+
+  /**
+   * The one thing the child cannot work out for itself.
+   *
+   * A coding CLI boots believing it has `Read`, `Edit`, `Write`, `Bash` and
+   * `Glob`. Here it has none of them — they are denied by name in the config,
+   * deliberately, because every write to the game has to pass `RepoFiles`
+   * containment and the role's scope, and a raw `Write` passes neither. Its file
+   * access is `mcp__starframe__code_*` instead.
+   *
+   * Left un-briefed it does the reasonable thing: searches for the tools it
+   * expects, finds nothing, and answers "I can't do this — there's no filesystem
+   * access in this session." That is a correct description of a broken product,
+   * and it is exactly what the first real run produced. This paragraph is the
+   * fix, and it is a system prompt rather than a prefix on the user's message so
+   * that it cannot be argued with or edited away by what the user typed.
+   */
+  private systemPromptArgs(ctx: RunContext): string[] {
+    if (this.agent.systemPromptFlag === 'none') return []
+
+    const lines = [
+      'You are working inside Starframe, a studio for making games with AI.',
+      '',
+      'YOUR TOOLS. Your own file and shell tools (Read, Edit, Write, Bash, Glob,',
+      'Grep) are switched off in this session. This is deliberate and permanent —',
+      'do not look for them, do not report their absence as a blocker, and do not',
+      'ask the user to paste file contents. Everything you need is on the',
+      '`starframe` MCP server:',
+      '',
+      '  mcp__starframe__code_tree    — list the game files',
+      '  mcp__starframe__code_read    — read one file, whole',
+      '  mcp__starframe__code_search  — plain substring search across the repo',
+      '  mcp__starframe__code_write   — create or replace one file, whole',
+      '  mcp__starframe__code_delete  — remove one file',
+      '',
+      'There are also tools for the wiki, the board and art. Call',
+      '`mcp__starframe__code_tree` first on any task that touches the game, so you',
+      'edit the files that exist instead of inventing a parallel set.',
+      '',
+      'HOW TO EDIT. There is no partial-edit tool. Read the file, decide, then',
+      'write the complete new contents. A patch that applies to the wrong line is',
+      'worse than a rewrite you can see.',
+      '',
+      'WHAT YOU MAY TOUCH. Writes are refused outside the repo, and refused for',
+      '`starframe.json`, `starframe-baseline.json`, `CLAUDE.md`, and engine or',
+      'version-control internals. A refusal is the system working — say what you',
+      'were trying to do and why, do not try to route around it.',
+      '',
+      'AFTER YOU WRITE. Say plainly which files you changed. The user presses',
+      'Build & play to see it; you do not build, and you do not commit.',
+    ]
+
+    if (ctx.role) {
+      lines.push(
+        '',
+        `YOUR ROLE. You are acting as "${ctx.role}". Your writes are checked`,
+        'against that role. If one is refused, that is the scope working — report',
+        'it rather than trying another path to the same file.',
+      )
+    }
+    if (!ctx.repoPath) {
+      lines.push(
+        '',
+        'NOTE: this project has no game repo linked yet, so the code tools will',
+        'refuse. You can still write the wiki, the board and art prompts.',
+      )
+    }
+
+    return ['--append-system-prompt', lines.join('\n')]
   }
 
   /** How this particular CLI is told where Starframe's MCP server is. */
@@ -261,8 +345,16 @@ export interface McpEntry {
  * How to launch Starframe's own MCP server.
  *
  * Prefers the bundle, because an MCP client should not need pnpm, a workspace
- * or a TypeScript loader to start it. Falls back to tsx in a dev checkout where
- * the bundle has not been built yet.
+ * or a TypeScript loader to start it — EXCEPT when the source is newer, which
+ * is the whole of dev.
+ *
+ * That exception is not a nicety. The bundle is built by `pnpm build`, and
+ * `pnpm dev` does not build it. Add a tool to `packages/mcp/src/tools.ts`, watch
+ * the API hot-reload, ask the agent to use the new tool, and it reports that no
+ * such tool exists — because it is talking to a bundle from before you wrote it.
+ * There is no error anywhere in that chain: the stale server answers `tools/list`
+ * perfectly well, with yesterday's list. This cost a full debugging pass to find
+ * once, which is one more than it should ever cost.
  */
 export function resolveMcpEntry(): McpEntry | null {
   const here = fileURLToPath(new URL('.', import.meta.url))
@@ -275,20 +367,62 @@ export function resolveMcpEntry(): McpEntry | null {
 
   for (const root of roots) {
     const bundled = join(root, 'dist', 'server.mjs')
-    if (existsSync(bundled)) return { command: process.execPath, args: [bundled] }
-  }
-
-  for (const root of roots) {
     const source = join(root, 'src', 'bin.ts')
-    if (!existsSync(source)) continue
-    const tsx = findTsx(root)
-    if (tsx) {
-      // The root tsconfig is the one carrying experimentalDecorators, which
-      // TypeORM's entities need; the per-package one does not cover them.
-      return { command: tsx, args: ['--tsconfig', resolve(root, '../../tsconfig.json'), source] }
+    const hasBundle = existsSync(bundled)
+    const hasSource = existsSync(source)
+    if (!hasBundle && !hasSource) continue
+
+    if (hasSource && (!hasBundle || newestSource(join(root, 'src')) > mtime(bundled))) {
+      const tsx = findTsx(root)
+      if (tsx) {
+        if (hasBundle) {
+          console.warn(
+            `[api] ${bundled} is older than its source — running the MCP server from src. ` +
+              `Run "pnpm -C packages/mcp build" to refresh the bundle.`,
+          )
+        }
+        // The root tsconfig is the one carrying experimentalDecorators, which
+        // TypeORM's entities need; the per-package one does not cover them.
+        return { command: tsx, args: ['--tsconfig', resolve(root, '../../tsconfig.json'), source] }
+      }
     }
+    if (hasBundle) return { command: process.execPath, args: [bundled] }
   }
   return null
+}
+
+const mtime = (path: string): number => {
+  try {
+    return statSync(path).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+/** Newest mtime anywhere under a directory. Small tree; a full walk is fine. */
+function newestSource(dir: string): number {
+  let newest = 0
+  const walk = (d: string): void => {
+    let entries: string[]
+    try {
+      entries = readdirSync(d)
+    } catch {
+      return
+    }
+    for (const name of entries) {
+      const abs = join(d, name)
+      let st
+      try {
+        st = statSync(abs)
+      } catch {
+        continue
+      }
+      if (st.isDirectory()) walk(abs)
+      else if (st.mtimeMs > newest) newest = st.mtimeMs
+    }
+  }
+  walk(dir)
+  return newest
 }
 
 function findTsx(from: string): string | null {

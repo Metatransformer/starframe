@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./adoption": "./src/adoption.ts",
-    "./hero": "./src/hero.ts"
+    "./hero": "./src/hero.ts",
+    "./repo": "./src/repo.ts"
   },
   "bin": {
     "starframe": "./bin/starframe.mjs"

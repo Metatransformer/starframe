@@ -83,6 +83,19 @@ if (isDirectRun) {
     })
     .catch((err) => {
       console.error('failed to start:', err)
+      // `synchronize: true` widens a schema happily but cannot reconcile one
+      // whose data already violates a constraint the new schema adds. That is
+      // always an old database meeting a newer build, and the fix is always the
+      // same — so it is worth saying, rather than leaving a TypeORM stack trace
+      // as the entire diagnosis.
+      if (err instanceof Error && /SQLITE_CONSTRAINT|no such (table|column)/.test(String(err))) {
+        const path = process.env.STARFRAME_DB ?? '~/.starframe/starframe.db'
+        console.error(
+          `\nThis looks like a database written by an older Starframe.\n` +
+            `Move it aside and this boots clean — nothing is deleted:\n\n` +
+            `  mv ${path} ${path}.old\n`,
+        )
+      }
       process.exit(1)
     })
 }

@@ -1,5 +1,8 @@
+import { RepoFiles } from '@starframe/forge'
 import {
   addLink,
+  assertCanCall,
+  assertCanWrite,
   assetUrl,
   claimCard,
   createCard,
@@ -74,6 +77,31 @@ export class Session {
       )
     }
     return this.active
+  }
+
+  /**
+   * The game repo on disk, or a refusal that says which of the two things is
+   * missing — because "no repo" and "you may not touch it" have completely
+   * different fixes and only one of them is about permissions.
+   *
+   * `capability` is checked against the role's `scope.call` before the path is
+   * even resolved, so a read-only role never learns the repo's layout by
+   * probing. Callers pass `code.read` or `code.write`.
+   */
+  async repo(capability: string): Promise<RepoFiles> {
+    const projectId = this.project()
+    await assertCanCall(this.ctx, projectId, this.actor, capability)
+    const project = await getProject(this.ctx, projectId)
+    if (!project.repoPath) {
+      throw badRequest(
+        'this project is not linked to a game repo — create a game from the picker, or link an existing repo on the Adoption surface',
+      )
+    }
+    try {
+      return new RepoFiles(project.repoPath)
+    } catch (err) {
+      throw badRequest(err instanceof Error ? err.message : String(err))
+    }
   }
 }
 
@@ -797,6 +825,106 @@ const artTools: ToolDef[] = [
   }),
 ]
 
+// ---------------------------------------------------------------------------
+// code — the game repo on disk
+// ---------------------------------------------------------------------------
+
+/**
+ * The tools that let an agent write the actual game.
+ *
+ * Every other tool on this list writes a database row, and TODOS.md is right
+ * that this was a genuinely strong property: no prompt could widen it. These
+ * tools spend that property, so they buy it back three ways, and all three are
+ * mechanical rather than advisory:
+ *
+ * - PATH. `RepoFiles` resolves against the repo root's realpath and refuses
+ *   anything outside it, refuses engine and VCS internals, refuses the baseline
+ *   and the config that make the gate mean anything, and only writes known game
+ *   file extensions. See packages/forge/src/files.ts — that module is the wall.
+ * - ROLE (write). `assertCanWrite(… , 'code')` runs first, through exactly the
+ *   same enforcement point every wiki write goes through. A role without `code`
+ *   in its write list cannot touch a file, and finds out the same way it finds
+ *   out it cannot write characters.
+ * - ROLE (call). Reading is scoped separately from writing via `scope.call`, so
+ *   a role can be given `code.read` and be structurally unable to change
+ *   anything — which is what "let the story writer look at the code" should
+ *   mean.
+ *
+ * `scope.call` holds CAPABILITY names, not tool names — the seeded roles carry
+ * entries like `research` and `gen-image`. That is why enforcement here is
+ * keyed on `code.read` / `code.write` rather than on `code_write`: keying it on
+ * tool names would have denied `wiki_create_page` to every role on the board.
+ */
+const codeTools: ToolDef[] = [
+  tool({
+    name: 'code_tree',
+    title: 'List the game files',
+    description:
+      'The game repo as a tree, excluding engine cache and version control. Call this before writing anything so you use the files that exist rather than inventing a parallel set.',
+    input: {},
+    readOnly: true,
+    run: async (s) => {
+      const files = await s.repo('code.read')
+      return { root: files.root, tree: files.tree() }
+    },
+  }),
+  tool({
+    name: 'code_read',
+    title: 'Read a game file',
+    description: 'The full text of one file, by repo-relative path.',
+    input: { path: z.string().describe('Repo-relative, e.g. scripts/player.gd') },
+    readOnly: true,
+    run: async (s, a) => {
+      const files = await s.repo('code.read')
+      return { path: a.path, content: files.read(a.path) }
+    },
+  }),
+  tool({
+    name: 'code_search',
+    title: 'Search the game files',
+    description: 'Plain substring search across the repo. Use it to find where something already lives.',
+    input: {
+      query: z.string().describe('Literal text. Not a regex.'),
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    readOnly: true,
+    run: async (s, a) => {
+      const files = await s.repo('code.read')
+      return { hits: files.search(a.query, a.limit ?? 60) }
+    },
+  }),
+  tool({
+    name: 'code_write',
+    title: 'Write a game file',
+    description:
+      'Create or replace a file, whole. There is no partial-edit tool on purpose — read the file, decide, and write the version you want, so what lands is never the result of a patch that applied to the wrong line.',
+    input: {
+      path: z.string().describe('Repo-relative, e.g. scripts/player.gd'),
+      content: z.string().describe('The complete new contents of the file.'),
+    },
+    readOnly: false,
+    run: async (s, a) => {
+      const files = await s.repo('code.write')
+      // The same gate every wiki write passes. `code` is a pseudo-type: a role
+      // grants it in `scope.write` exactly like it grants `character`.
+      await assertCanWrite(s.ctx, s.project(), s.actor, 'code')
+      return files.write(a.path, a.content)
+    },
+  }),
+  tool({
+    name: 'code_delete',
+    title: 'Delete a game file',
+    description: 'Remove one file. Directories are never deleted.',
+    input: { path: z.string() },
+    readOnly: false,
+    run: async (s, a) => {
+      const files = await s.repo('code.write')
+      await assertCanWrite(s.ctx, s.project(), s.actor, 'code')
+      return files.remove(a.path)
+    },
+  }),
+]
+
 /**
  * The whole agent-facing surface of Starframe, in one array.
  *
@@ -811,6 +939,7 @@ export const TOOLS: ToolDef[] = [
   ...boardTools,
   ...roleTools,
   ...artTools,
+  ...codeTools,
 ]
 
 export const TOOLS_BY_NAME: ReadonlyMap<string, ToolDef> = new Map(TOOLS.map((t) => [t.name, t]))

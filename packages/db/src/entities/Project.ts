@@ -38,6 +38,16 @@ export class Project {
   @Column({ type: 'text', nullable: true, default: null })
   repoPath!: string | null
 
+  /**
+   * `godot` | `unity` | `unreal` | null.
+   *
+   * A cache of what `starframe.json` says, kept here only so the project list can
+   * show it without stat-ing every repo on disk. The repo remains the source of
+   * truth — anything that decides behaviour reads the config file, not this.
+   */
+  @Column({ type: 'text', nullable: true, default: null })
+  engine!: string | null
+
   @Column({ type: 'text' })
   createdAt!: string
 

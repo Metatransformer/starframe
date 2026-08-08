@@ -61,8 +61,10 @@ import {
   type RefEntity,
 } from '@starframe/core'
 import { adoption } from '@starframe/cli/adoption'
+import { FileDenied } from '@starframe/forge'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { agentRoutes } from './agents/routes.js'
+import { gameRoutes } from './game.js'
 import {
   corsFor,
   guard,
@@ -146,6 +148,7 @@ export function createApp(
       name: String(req.body?.name ?? ''),
       template: str(req.body?.template),
       modules: Array.isArray(req.body?.modules) ? req.body.modules : undefined,
+      engine: str(req.body?.engine) ?? null,
     })
     res.status(201).json(project)
   })
@@ -511,12 +514,22 @@ export function createApp(
   })
 
   r.use(agentRoutes(ctx, actorFrom))
+  r.use(gameRoutes(ctx, actorFrom))
 
   app.use('/api', r)
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof StarframeError) {
       res.status(err.status).json({ error: err.message, code: err.code, ...err.detail })
+      return
+    }
+    // A refused path is a refusal, not a crash. Without this a request for a
+    // file that does not exist — or one the containment rules turned away —
+    // comes back 500 `internal`, which says "Starframe is broken" when the true
+    // answer is "no, and here is why". The distinction matters most for the two
+    // callers that cannot ask a human: the agent and the play iframe.
+    if (err instanceof FileDenied) {
+      res.status(403).json({ error: err.message, code: err.code })
       return
     }
     // Express's own body-size guard throws before any handler sees the request,

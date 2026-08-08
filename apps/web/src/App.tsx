@@ -14,6 +14,8 @@ import { ArtModule } from './modules/ArtModule.js'
 import { BoardModule } from './modules/BoardModule.js'
 import { RolesModule } from './modules/RolesModule.js'
 import { AdoptionModule } from './modules/AdoptionModule.js'
+import { CodeModule } from './modules/CodeModule.js'
+import { PlayModule } from './modules/PlayModule.js'
 import { Cartridge } from '@/components/cartridge'
 import { StarMark } from '@/components/logo'
 import { Badge } from '@/components/ui/badge'
@@ -36,25 +38,29 @@ export function App() {
 }
 
 /**
- * Which surface a role opens into.
+ * `[key, label, cartridge plate]`. The plate is drawn, never the label.
  *
- * The rail is ROLES, not modules — a role is what you are doing, and the tools
- * follow from that. Anything not listed lands in the wiki, which is the correct
- * default: most roles are mostly authoring.
+ * Two groups, and the split is the product's whole claim. GAME is the thing that
+ * runs — files on disk, an export, a gate. STUDIO is the graph you reason about
+ * it with. Every competitor has the first half; the argument Starframe is making
+ * is that the second half is what stops the first from turning to slop, so they
+ * sit in one rail, one click apart, rather than in separate apps.
  */
-const ROLE_SURFACE: Record<string, string> = {
-  producer: 'board',
-  'art-director': 'art',
-}
+const GAME_SURFACES: Array<[string, string, string]> = [
+  ['play', 'Play', 'tile'],
+  ['code', 'Code', 'node'],
+  ['adoption', 'Adoption', 'gate'],
+]
 
-/** `[key, label, cartridge plate]`. The plate is drawn, never the label. */
-const SURFACES: Array<[string, string, string]> = [
+const STUDIO_SURFACES: Array<[string, string, string]> = [
   ['board', 'Board', 'producer'],
   ['wiki', 'Wiki', 'doc'],
   ['art', 'Art Studio', 'art-director'],
   ['schema', 'Schema', 'node'],
   ['roles', 'Crew & Scopes', 'character'],
 ]
+
+const SURFACES = [...GAME_SURFACES, ...STUDIO_SURFACES]
 
 export interface WorkspaceData {
   project: Project
@@ -115,10 +121,16 @@ function Workspace() {
     setActingAs({ actor: 'human:local', role: activeRole, card: null })
   }, [activeRole])
 
-  const pickRole = (key: string | null) => {
-    setActiveRole(key)
-    if (key) navigate(`/p/${pid}/${ROLE_SURFACE[key] ?? 'wiki'}`)
-  }
+  /**
+   * Taking a role changes who the agent is, and nothing else.
+   *
+   * It used to also navigate — Producer opened the Board, everyone else the
+   * Wiki. That was defensible when every surface was a document. It is not now:
+   * you take Level Designer *while watching your game run* so the agent's next
+   * write is scoped, and being thrown off the Play surface for it destroys the
+   * only reason you took the role. A mode picker that moves you is a router.
+   */
+  const pickRole = (key: string | null) => setActiveRole(key)
 
   if (loading || !project) {
     return <div className="text-muted-foreground p-4 text-[13px]">Loading…</div>
@@ -144,22 +156,29 @@ function Workspace() {
           <Separator className="my-1" />
 
           {/*
-            Adoption sits ABOVE the roles and outside them. No role owns it — the
-            producer does not adopt the assets layer on behalf of the art
-            director. It is the frame every role works inside, so it is the first
-            thing in the rail and it is scoped to the project, not to a person.
+            The game comes first in the rail, and Adoption sits with it — above
+            the roles and outside them. No role owns adoption: the producer does
+            not adopt the assets layer on behalf of the art director. All three
+            are the frame every role works inside, scoped to the project rather
+            than to a person.
           */}
-          <div className="kicker px-2 pt-2 pb-1.5">Project</div>
-          <Button
-            variant="ghost"
-            size="sm"
-            data-active={surface === 'adoption' || undefined}
-            onClick={() => navigate(`/p/${pid}/adoption`)}
-            className={railItem}
-          >
-            <Cartridge name="node" className={surface === 'adoption' ? 'text-primary' : 'text-muted-foreground'} />
-            <span className="flex-1 text-left">Adoption</span>
-          </Button>
+          <div className="kicker px-2 pt-2 pb-1.5">Game</div>
+          {GAME_SURFACES.map(([key, label, plate]) => (
+            <Button
+              key={key}
+              variant="ghost"
+              size="sm"
+              data-active={surface === key || undefined}
+              onClick={() => navigate(`/p/${pid}/${key}`)}
+              className={railItem}
+            >
+              <Cartridge
+                name={plate}
+                className={surface === key ? 'text-primary' : 'text-muted-foreground'}
+              />
+              <span className="flex-1 text-left">{label}</span>
+            </Button>
+          ))}
 
           <div className="kicker px-2 pt-4 pb-1.5">Roles</div>
           {roles.map((role) => (
@@ -182,8 +201,8 @@ function Workspace() {
             </Button>
           ))}
 
-          <div className="kicker px-2 pt-4 pb-1.5">Surfaces</div>
-          {SURFACES.map(([key, label, plate]) => (
+          <div className="kicker px-2 pt-4 pb-1.5">Studio</div>
+          {STUDIO_SURFACES.map(([key, label, plate]) => (
             <Button
               key={key}
               variant="ghost"
@@ -274,13 +293,15 @@ function Workspace() {
           </header>
 
           <div className="min-h-0 flex-1 overflow-auto p-4">
+            {surface === 'play' && <PlayModule pid={pid} data={data} />}
+            {surface === 'code' && <CodeModule pid={pid} data={data} />}
             {surface === 'adoption' && <AdoptionModule pid={pid} data={data} />}
             {surface === 'board' && <BoardModule pid={pid} data={data} />}
             {surface === 'wiki' && <WikiModule pid={pid} data={data} />}
             {surface === 'art' && <ArtModule pid={pid} data={data} />}
             {surface === 'schema' && <SchemaModule pid={pid} data={data} />}
             {surface === 'roles' && <RolesModule pid={pid} data={data} />}
-            {surface !== 'adoption' && !SURFACES.some(([key]) => key === surface) && (
+            {!SURFACES.some(([key]) => key === surface) && (
               <EmptyState
                 title="No such surface"
                 what="That module is not installed in this project."

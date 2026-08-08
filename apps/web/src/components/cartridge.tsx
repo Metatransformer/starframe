@@ -109,6 +109,20 @@ const PLATES: Record<string, string[]> = {
     P('M5.4 10.6 L10.6 5.4'),
   ],
   card: [P('M2 3 H14 V13 H2 Z'), P('M2 6 H14')],
+  // The live tile: a chamfered plate with a play triangle cut into it. Every
+  // edge is a 45° cut, which is what keeps it in the same set as the hats.
+  tile: [
+    P('M4 2 H12 L14 4 V12 L12 14 H4 L2 12 V4 Z'),
+    P('M6.5 5 L10 8.5 L6.5 12 Z'),
+  ],
+  // A gate: two posts, a lintel, and the bar that is either down or it is not.
+  // A boolean drawn as a machine, so it gets chamfers.
+  gate: [
+    P('M2 3 H14'),
+    P('M4 3 V14'),
+    P('M12 3 V14'),
+    P('M4 8 H12'),
+  ],
   'contact-sheet': [
     P('M2 3 H7 V7.5 H2 Z'),
     P('M9 3 H14 V7.5 H9 Z'),

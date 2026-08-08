@@ -22,7 +22,7 @@ export async function getProject(ctx: Ctx, id: string): Promise<Project> {
 export async function createProject(
   ctx: Ctx,
   actor: Actor = SYSTEM_ACTOR,
-  input: { name: string; template?: string; modules?: string[] },
+  input: { name: string; template?: string; modules?: string[]; engine?: string | null },
 ): Promise<Project> {
   const name = input.name.trim()
   if (!name) throw badRequest('a project needs a name')
@@ -37,6 +37,7 @@ export async function createProject(
       schemaVersion: SCHEMA_VERSION,
       modules: input.modules ?? template.modules,
       template: template.key,
+      engine: input.engine ?? null,
       createdAt: now,
       updatedAt: now,
     }),

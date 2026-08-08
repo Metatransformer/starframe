@@ -13,8 +13,104 @@ export interface Project {
   template: string | null
   /** Absolute path to the game repo this project is a lens on. Null until linked. */
   repoPath: string | null
+  /** `godot`, or null for a project that is documentation only. */
+  engine: string | null
   createdAt: string
   updatedAt: string
+}
+
+// ---------------------------------------------------------------------------
+// the game
+// ---------------------------------------------------------------------------
+
+export interface GameTemplateOption {
+  key: string
+  label: string
+  description: string
+  /** What you see the first time you press Play. The honest promise. */
+  firstFrame: string
+}
+
+export interface EngineOption {
+  key: string
+  label: string
+  available: boolean
+  note: string
+  templates: GameTemplateOption[]
+}
+
+export interface GodotStatus {
+  binary: string | null
+  version: string | null
+  templates: boolean
+  ready: boolean
+  reason: string | null
+}
+
+export interface FileNode {
+  path: string
+  name: string
+  dir: boolean
+  bytes: number
+  children?: FileNode[]
+}
+
+/**
+ * Whichever engine this project turned out to be.
+ *
+ * Mirrors forge's `EngineStatus`. The Play surface reads only this — it does not
+ * know which engines exist, which is what keeps "add a fourth engine" out of the
+ * UI layer entirely.
+ */
+export interface EngineStatus {
+  key: string
+  label: string
+  version: string | null
+  ready: boolean
+  reason: string | null
+  /** Absolute path to the engine binary. Null for the bundled web engines. */
+  binary: string | null
+  /** Whether "run for real" launches a process or hands off to your browser. */
+  native: 'process' | 'handoff'
+}
+
+export interface BuildStatus {
+  engine: EngineStatus
+  building: boolean
+  /** A native run this studio started and can still stop. */
+  running: boolean
+  last: { ok: boolean; at: string; ms: number } | null
+  playable: boolean
+  /** The game's own resolution, however this engine records it. */
+  viewport: { width: number; height: number } | null
+}
+
+export type BuildEvent =
+  | { type: 'start'; engine: string; label?: string; version: string | null }
+  | { type: 'log'; text: string }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'done'; ok: boolean; ms: number }
+
+export type RunEvent =
+  | { type: 'start'; engine: string; label: string; native: 'process' | 'handoff' }
+  | { type: 'log'; text: string }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'done'; ok: boolean; code: number | null }
+
+export interface CreateGameResult {
+  project: Project
+  root: string
+  engine: string
+  template: { key: string; label: string; firstFrame: string }
+  init: {
+    engine: string
+    adopted: string[]
+    grandfathered: number
+    green: boolean
+    blocked: string | null
+    gate: string
+  }
+  git: boolean
 }
 
 /**
@@ -413,6 +509,33 @@ export const api = {
   deleteProject: (pid: string) => call<void>(`/projects/${pid}`, { method: 'DELETE' }),
   stats: (pid: string) => call<Stats>(`/projects/${pid}/stats`),
 
+  // ---- the game -----------------------------------------------------------
+  engines: () => call<{ engines: EngineOption[]; godot: GodotStatus }>('/engines'),
+  createGame: (input: {
+    name: string
+    engine: string
+    gameTemplate: string
+    template?: string
+    location?: string | null
+  }) => call<CreateGameResult>('/games', { method: 'POST', ...body(input) }),
+
+  files: (pid: string) => call<{ root: string; tree: FileNode[] }>(`/projects/${pid}/files`),
+  file: (pid: string, path: string) =>
+    call<{ path: string; content: string; writable: boolean; reason: string | null }>(
+      `/projects/${pid}/file${q({ path })}`,
+    ),
+  saveFile: (pid: string, path: string, content: string) =>
+    call<{ path: string; bytes: number; created: boolean }>(`/projects/${pid}/file`, {
+      method: 'PUT',
+      ...body({ path, content }),
+    }),
+
+  buildStatus: (pid: string) => call<BuildStatus>(`/projects/${pid}/build`),
+  stopBuild: (pid: string) =>
+    call<{ stopped: boolean }>(`/projects/${pid}/build/stop`, { method: 'POST' }),
+  stopRun: (pid: string) =>
+    call<{ stopped: boolean }>(`/projects/${pid}/run/stop`, { method: 'POST' }),
+
   adoption: (pid: string) => call<AdoptionResponse>(`/projects/${pid}/adoption`),
   linkRepo: (pid: string, path: string | null) =>
     call<Project>(`/projects/${pid}/repo`, { method: 'PATCH', ...body({ path }) }),
@@ -648,20 +771,73 @@ export type ChatEvent =
  * session token. This reads the body as a stream directly, which also means the
  * AbortSignal genuinely cancels the run rather than just hiding it.
  */
-export async function streamChat(
+export const streamChat = (
   pid: string,
   input: { prompt: string; agent?: string | null },
   onEvent: (event: ChatEvent) => void,
   signal: AbortSignal,
+): Promise<void> =>
+  postSse<ChatEvent>(
+    `/api/projects/${pid}/chat`,
+    { prompt: input.prompt, agent: input.agent ?? undefined },
+    onEvent,
+    signal,
+  )
+
+/**
+ * The build stream.
+ *
+ * Same transport as the chat, and that is the point: a build is a long-running
+ * thing whose output is the only evidence it is alive, exactly like an agent
+ * turn. Nothing here knows which engine it is.
+ */
+export const streamBuild = (
+  pid: string,
+  onEvent: (event: BuildEvent) => void,
+  signal: AbortSignal,
+): Promise<void> => postSse<BuildEvent>(`/api/projects/${pid}/build`, {}, onEvent, signal)
+
+/**
+ * The native run stream.
+ *
+ * Aborting this signal does NOT stop the game — it only stops listening, which
+ * is the opposite of what aborting a build does. Deliberately: a build is work
+ * being done for you and is worth abandoning when you look away; a running game
+ * is a window you are about to click into. Stopping it is `stopRun`.
+ */
+export const streamRun = (
+  pid: string,
+  onEvent: (event: RunEvent) => void,
+  signal: AbortSignal,
+): Promise<void> => postSse<RunEvent>(`/api/projects/${pid}/run`, {}, onEvent, signal)
+
+/** Where a built game is served from. Same-origin, so the iframe needs no token. */
+export const playSrc = (pid: string, cacheBust: number): string =>
+  `/api/projects/${pid}/play/index.html?v=${cacheBust}`
+
+async function postSse<T>(
+  url: string,
+  payload: unknown,
+  onEvent: (event: T) => void,
+  signal: AbortSignal,
 ): Promise<void> {
   if (!token) await fetchToken()
 
-  const res = await fetch(`/api/projects/${pid}/chat`, {
-    method: 'POST',
-    headers: headersFor(),
-    body: JSON.stringify({ prompt: input.prompt, agent: input.agent ?? undefined }),
-    signal,
-  })
+  const send = (): Promise<Response> =>
+    fetch(url, { method: 'POST', headers: headersFor(), body: JSON.stringify(payload), signal })
+
+  let res = await send()
+
+  // The same one-shot re-bootstrap `call` does. Streams need it MORE, not less:
+  // a stale token here kills a build or an agent run outright, and the user's
+  // only clue is a toast telling them to reload — which loses whatever they were
+  // in the middle of. Safe to replay because nothing has started server-side yet.
+  if (res.status === 401) {
+    token = ''
+    boot = null
+    await fetchToken()
+    res = await send()
+  }
 
   if (!res.ok || !res.body) {
     const text = await res.text()
@@ -696,7 +872,7 @@ export async function streamChat(
       for (const line of frame.split('\n')) {
         if (!line.startsWith('data: ')) continue
         try {
-          onEvent(JSON.parse(line.slice(6)) as ChatEvent)
+          onEvent(JSON.parse(line.slice(6)) as T)
         } catch {
           // A frame we cannot parse is not worth killing a live run over.
         }

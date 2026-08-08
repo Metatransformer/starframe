@@ -49,6 +49,18 @@ const CliAgent = z.object({
    *   none              — it cannot be capped, and the run is unmetered
    */
   budgetFlag: z.enum(['claude-max-budget', 'none']).default('none'),
+  /**
+   * How this CLI takes an extra system prompt.
+   *   claude-append — `--append-system-prompt <text>`
+   *   none          — it gets no briefing, and will behave like a generic agent
+   *
+   * Not cosmetic. A coding CLI arrives believing it has Read/Edit/Bash; here it
+   * has none of them, and its file access is the Starframe MCP tools instead.
+   * Without a briefing it searches for the tools it expects, does not find them,
+   * and reports that it cannot help — which is what happened the first time this
+   * was run against a real game.
+   */
+  systemPromptFlag: z.enum(['claude-append', 'none']).default('none'),
   enabled: z.boolean().default(true),
   /**
    * False means we ship the wiring but have not exercised it here. Surfaced in
@@ -134,6 +146,7 @@ export const DEFAULT_AGENTS: AgentConfig[] = [
     stream: 'claude-stream-json',
     mcp: 'claude-mcp-config',
     budgetFlag: 'claude-max-budget',
+    systemPromptFlag: 'claude-append',
     enabled: true,
     verified: true,
   },
@@ -153,6 +166,11 @@ export const DEFAULT_AGENTS: AgentConfig[] = [
     stream: 'text',
     mcp: 'codex-toml',
     budgetFlag: 'none',
+    // Codex has no `--append-system-prompt`. It runs `--sandbox read-only`, so
+    // its own tools cannot write either way and the MCP tools are still its only
+    // route — but it goes in un-briefed, which is part of why this entry is
+    // `verified: false`.
+    systemPromptFlag: 'none',
     enabled: true,
     verified: false,
   },
@@ -173,6 +191,26 @@ const DEFAULT_CONFIG: StarframeConfig = {
   defaultAgent: 'claude',
   agents: DEFAULT_AGENTS,
   providers: { anthropic: { apiKey: '' } },
+}
+
+/**
+ * Fields that are a property of the CLI program, not a user preference.
+ *
+ * A config written before a field existed parses fine — zod fills the schema
+ * default — and that is the failure mode to worry about, because the default is
+ * "off" and the symptom is a feature that silently does nothing on every machine
+ * that has ever run the studio. `systemPromptFlag` is exactly that: whether the
+ * agent gets told which tools it has. Anything speaking Claude Code's MCP
+ * wiring speaks its `--append-system-prompt` too, so infer it rather than
+ * waiting for the user to hand-edit a file they have never opened.
+ *
+ * A value they DID choose is left alone — this only fills the gap.
+ */
+function backfill(agent: AgentConfig): AgentConfig {
+  if (agent.kind !== 'cli') return agent
+  if (agent.systemPromptFlag !== 'none') return agent
+  if (agent.mcp !== 'claude-mcp-config') return agent
+  return { ...agent, systemPromptFlag: 'claude-append' }
 }
 
 let cached: StarframeConfig | null = null
@@ -197,7 +235,7 @@ export function loadConfig(force = false): StarframeConfig {
     // Agents added by a later version appear on upgrade; user edits win.
     const known = new Set(parsed.data.agents.map((a) => a.key))
     const merged = [...parsed.data.agents, ...DEFAULT_AGENTS.filter((a) => !known.has(a.key))]
-    cached = { ...parsed.data, agents: merged }
+    cached = { ...parsed.data, agents: merged.map(backfill) }
     return cached
   } catch (err) {
     console.warn(`[api] could not read ${path}:`, err instanceof Error ? err.message : err)

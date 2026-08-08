@@ -54,7 +54,7 @@ export function agentRoutes(ctx: Ctx, actorFrom: (req: Request) => Actor): Route
 
   r.post('/projects/:pid/chat', async (req, res) => {
     const projectId = req.params.pid
-    await getProject(ctx, projectId)
+    const project = await getProject(ctx, projectId)
 
     const prompt = String(req.body?.prompt ?? '').trim()
     if (!prompt) throw agentError('bad_request', 'say something first')
@@ -118,6 +118,7 @@ export function agentRoutes(ctx: Ctx, actorFrom: (req: Request) => Actor): Route
       cardId: actor.cardId,
       prompt,
       budgetUsd,
+      repoPath: project.repoPath,
       signal: control.signal,
     }
 
